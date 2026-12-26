@@ -5,3 +5,12 @@ add_compile_options(-Wno-multichar -Wall)
 
 add_application(LightTest lighttest/lighttest.c TYPE "APPL" CREATOR "SlpL")
 target_link_libraries(LightTest NameRegistryLib)
+
+# the driver as an ndrv: no runtime library, linked as classicvirtio does (video/ndrv.lds, MIT)
+add_library(snowy SHARED video/snowy.c)
+target_compile_options(snowy PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns)
+set_target_properties(snowy PROPERTIES
+    LINK_FLAGS "-T ${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.lds -Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.exp -Wl,--gc-sections -Wl,--gc-keep-exported")
+target_link_libraries(snowy DriverServicesLib NameRegistryLib VideoServicesLib)
+add_custom_command(OUTPUT snowy.pef COMMAND ${MAKE_PEF} libsnowy.so -o snowy.pef DEPENDS snowy)
+add_custom_target(snowypef ALL DEPENDS snowy.pef)
