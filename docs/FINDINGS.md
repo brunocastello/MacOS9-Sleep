@@ -19,8 +19,7 @@ confirmed the alert text of item 1 (seen earlier, without the plugin). Sleep and
 6. Plan B, screen only: free `CheckDimTimer`/`CheckForUnDim` in the ROM and keep sleep refused. Do not
    just NOP 0x1374: that would also allow a sleep with no CPU support.
 
-Unknown: Gestalt `cput` on the iBook (the plugin accepts 0x108, 0x10c, 0x110, 0x111, 0x120; not 0x112);
-whether PMFeatures bit 0x20 (speed change, writes the `cpu-vcore-select` GPIO) is set; device tree.
+Gestalt on the iBook (LightTest): `cput` 0x111, `powr` 0x1F. Unknown: whether PMFeatures bit 0x20 (speed change, writes the `cpu-vcore-select` GPIO) is set.
 
 `core99-plugin.md` and `rom-power-manager.md` are raw analysis notes. The first misses the temperature
 loop and says no unbounded poll exists: item 3 above corrects it.
@@ -39,3 +38,7 @@ loop and says no unbounded poll exists: item 3 above corrects it.
 Device tree facts: Open Firmware itself reports cpu-version 80010201 (a 7455; the real PVR in cpu-info is
 80030102), so cput 0x111 is likely. mac-io device-id 0x3e (Intrepid), usb@1a clock-id usb2u248 and NEC USB with
 sleep-power-state D3cold: the same parts the mini-9 fixes target. power-mgt is via-pmu-99 with its own prim-info.
+
+**Hardware, LightTest (2026-12-26): passed.** LVDS_GEN_CNTL 000DFFA1 before; half light, light off and restore all
+seen on the panel. ROM test 1 (light control in the ndrv, "ATY," in the backlight driver) built, not booted yet.
+None of the special function keys works in OS 9 (F1/F2 brightness, F3 mute, F4/F5 volume, F6 num lock): separate issue.
