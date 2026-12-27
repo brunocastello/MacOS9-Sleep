@@ -182,6 +182,8 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    `bluetooth/sleep.patch` (branch `sleep` in the local MacOS9-Bluetooth, not pushed): at the demand, links of gamepads and
    sound devices are closed, waiting 0.6 s at most (a pad should wake the Mac by calling; headphones are called back);
    a second after the wake, reads that completed nothing are taken back and posted again. Not tested yet.
+   **Its first test, 2026-12-27, as the user tells it (logs not read yet):** the iBook stayed asleep with mouse and gamepad
+   linked, and the mouse woke it. The gamepad did not wake it, and did not answer after the wake.
    **The slow way back is not the hardware or the disk:** the timed power handlers end 0.6 s after the first one, a disk
    read takes 1 ms, but SleepLog's first turn came at 24 s. The Expert's wake notice seems to come some 22 s before it (from the
    ticks of two logs). SleepLog now writes "Sleep Photos": the stack four times a second during that wait.
