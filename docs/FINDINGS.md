@@ -171,6 +171,11 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    was found outside the system heap. Not tested: wake by key and by trackpad with this ROM, a gamepad, repeated and
    long sleeps. ROM in sleep-usb-1, .bin sha256
    4da70258....
+   **Reported by the user after that, 2026-12-27:** (1) the way back is slow: desktop and empty windows for some seconds;
+   (2) with a mouse and a gamepad paired, Bluetooth is dead after the wake until a restart; AirPort goes on working.
+   SleepLog now times the power handlers, its own turns and a disk read after the wake; BTCheck (built here by
+   `btcheck.yml` for the driver 8634a2c, whose log layout 18.7's BTCheck does not know) is to be run while Bluetooth is
+   dead. ADBReInit at the wake is what deletes the cursor devices, as the Bluetooth project had found before.
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
    - Reviewed against Linux and mini-9. Test only: a chip that still runs is put on the PCI clock before its PLLs stop
