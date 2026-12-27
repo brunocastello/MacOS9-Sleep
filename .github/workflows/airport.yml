@@ -1,0 +1,92 @@
+# The AirPort Extreme driver 3.0 (the one in use on the iBook) with airport/wake.patch.
+name: airport
+
+on:
+  push:
+    paths: [.github/workflows/airport.yml, 'airport/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Retro68 toolchain, pinned by digest.
+  RETRO68_IMAGE: ghcr.io/autc04/retro68@sha256:7cbeb20da2ce29a726011cc0b6aac8ebf32a56b5ceac66ed19447a7cefc54ed1
+  # Apple's MPW 3.5 GM image (Universal Interfaces): the URL and hash Retro68's own nix/universal.nix uses.
+  MPW_URL: https://web.archive.org/web/20210309154524/https://staticky.com/mirrors/ftp.apple.com/developer/Tool_Chest/Core_Mac_OS_Tools/MPW_etc./MPW-GM_Images/MPW-GM.img.bin
+  MPW_SHA256: 99bbfa95bb9800c8ffc572fce6d72e561f012331c5c623fa45f732502b6fa872
+  # Broadcom firmware: the sources in firmware/README.md. Fetched per run, never committed.
+  FW4_URL: http://mirror2.openwrt.org/sources/broadcom-wl-4.178.10.4.tar.bz2
+  FW4_SHA256: 32f6ad98facbb9045646fdc8b54bb03086d204153253f9c65d0234a5d90ae53f
+  FW3_URL: https://leaf.dragonflybsd.org/~sephe/bwi/v3.tbz
+  FW3_SHA256: 9d7bfe981ad203f6b786c7bd8c7698bade947cb99b2e2472f00b61638a40b5c8
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: sleep
+      - uses: actions/checkout@v4
+        with:
+          repository: UnexpectedBomb/MacOS9-Airport-Extreme
+          ref: b611206754beae75696e12751d70a4725dfaaa89
+          path: ap
+      - name: The wake patch
+        run: |
+          cd ap
+          git apply ../sleep/airport/wake.patch
+          cp -R . "$GITHUB_WORKSPACE/"
+
+      - name: Download Apple interfaces and firmware
+        run: |
+          mkdir -p "$RUNNER_TEMP/dl"
+          cd "$RUNNER_TEMP/dl"
+          curl -fsSL --retry 5 --retry-all-errors -o MPW-GM.img.bin "$MPW_URL"
+          curl -fsSL --retry 5 --retry-all-errors -o v4.tar.bz2 "$FW4_URL"
+          curl -fsSL --retry 5 --retry-all-errors -o v3.tbz "$FW3_URL"
+          sha256sum -c <<EOF
+          $MPW_SHA256  MPW-GM.img.bin
+          $FW4_SHA256  v4.tar.bz2
+          $FW3_SHA256  v3.tbz
+          EOF
+
+      - name: Extract and embed firmware
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y b43-fwcutter xxd
+          dl="$RUNNER_TEMP/dl"
+          tar -xjf "$dl/v4.tar.bz2" -C "$dl"
+          b43-fwcutter -w "$dl" "$dl/broadcom-wl-4.178.10.4/linux/wl_apsta.o"
+          mv "$dl/b43" firmware/v4
+          tar -xjf "$dl/v3.tbz" -C firmware
+          cd probe && ./embed-fw.sh
+
+      - name: Build driver, control panel and strip module
+        run: |
+          mkdir -p out
+          docker run --rm \
+            -v "$PWD:/root" \
+            -v "$RUNNER_TEMP/dl/MPW-GM.img.bin:/tmp/mpw/MPW-GM.img.bin:ro" \
+            -e INTERFACES=universal \
+            -e INTERFACESFILE=/tmp/mpw/MPW-GM.img.bin \
+            "$RETRO68_IMAGE" bash -euxc '
+              command -v python3 || { apt-get update; apt-get install -y python3; }
+              # SetFile only marks the native file on a Mac; the MacBinary flags come from set-custom-icon.py.
+              printf "#!/bin/sh\nexit 0\n" > /usr/bin/SetFile
+              chmod +x /usr/bin/SetFile
+              tc=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+              cmake -S probe -B /tmp/build/probe -DCMAKE_TOOLCHAIN_FILE="$tc"
+              cmake --build /tmp/build/probe --target AirPortDriver -j4
+              cp /tmp/build/probe/AirPortExtreme.shlb.bin out/AirPortExtremeDriver.bin
+            '
+          ls -l out
+
+      # MacBinary files: decode with StuffIt Expander on Mac OS 9.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: airport-${{ github.sha }}
+          path: out/*.bin
+          if-no-files-found: error

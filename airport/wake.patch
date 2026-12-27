@@ -1,0 +1,90 @@
+From 76df2a0ce957aa11b72ad3b6da6039c1c8ec5884 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Bruno=20Castell=C3=B3?=
+ <23453202+brunocastello@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 15:16:21 -0300
+Subject: [PATCH] driver: after a wake, look on the last channel first and skip
+ the one-shot scan
+
+A sleep unloads the driver and the wake loads it again, with the Finder waiting. It scanned all 13 channels
+twice, 1.7 s each: to pick a network, and 5 s after the join for the network list.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ probe/ap_shim.c | 26 +++++++++++++++++++++++---
+ 1 file changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/probe/ap_shim.c b/probe/ap_shim.c
+index c3ee660..55e9f2d 100644
+--- a/probe/ap_shim.c
++++ b/probe/ap_shim.c
+@@ -269,7 +269,7 @@ static OSStatus gShimMapErr = 1;             /* 1 = never attempted, so it can b
+  * the wake is compared with). Task level only. */
+ #define kApLifeSelector  0x4150586CUL     /* Gestalt 'APXl' */
+ #define kApLifeMagic     0x41504C46UL     /* 'APLF' */
+-#define kApLifeVersion   1UL
++#define kApLifeVersion   2UL
+ typedef struct {
+     UInt32 magic, version, size;
+     UInt32 loads, unloads;               /* this boot */
+@@ -284,6 +284,7 @@ typedef struct {
+     UInt32 bootCmdSts, bootLatCls, bootBar0;
+     UInt32 restores;                     /* acquisitions this boot that put the card's config back */
+     UInt32 reusedInstances;              /* InitStreamModule on a copy whose teardown already ran (refused) */
++    UInt32 lastChannel;                  /* the channel it was joined on when it unloaded; 0 = it was not */
+ } ApLifeBlock;
+ static ApLifeBlock *gApLife = 0;
+ static UInt32       gLifePrev[sizeof(ApLifeBlock) / 4];   /* the block as this load found it, for the log */
+@@ -322,6 +323,7 @@ void ApOtmLifeLoad(void)
+ /* Called first thing from TerminateStreamModule, before the teardown changes the link state.
+  * gLinkUpFlag is defined with the link layer, below; this is its tentative declaration. */
+ static volatile int gLinkUpFlag;
++static UInt8 gShimChannel;               /* likewise */
+ void ApOtmLifeUnload(UInt32 qopens, UInt32 qcloses)
+ {
+     extern UInt32 gApOtmodlBuild;
+@@ -332,6 +334,7 @@ void ApOtmLifeUnload(UInt32 qopens, UInt32 qcloses)
+     GetDateTime(&secs); gApLife->unloadSecs = (UInt32)secs;
+     gApLife->unloadBuild = gApOtmodlBuild;
+     gApLife->unloadLinkUp = gLinkUpFlag ? 1UL : 0UL;
++    gApLife->lastChannel  = gLinkUpFlag ? (UInt32)gShimChannel : 0UL;
+     gApLife->unloadQopens = qopens; gApLife->unloadQcloses = qcloses;
+     gApLife->unloadQuiesce = 0; gApLife->unloadDmaFreed = 0;   /* ApOtmHalClose writes these next */
+ }
+@@ -6291,8 +6294,22 @@ static int ApShimBootTarget(void)
+     haveWin = (ExpMgrConfigReadLong(&gBus.node, (LogicalAddress)SSB_BAR0_WIN, &win) == noErr);
+     sel = (SsbSelectCore(&gBus, (UInt32)gShimIdx80211) == noErr);
+     if(sel){
+-        (void)ApScanSweep();
+-        k = ApKnownPickJoinItems(&gKnownDb, gScanTab.e, gScanTab.n, &s);
++        /* A wake is a new load of this driver, and the Finder waits for it: the channel the last copy was joined
++         * on is listened to first (0.12 s), and only if no known network answers there, all of them (1.7 s). */
++        UInt32 last = gApLife ? gApLife->lastChannel : 0;
++        if(last >= AP_SCAN_CHAN_LO && last <= AP_SCAN_CHAN_HI){
++            ApScanMergeBegin(&gScanTab);
++            (void)ApScanListenChannel((UInt8)last, AP_SCAN_DWELL_MS);
++            ApScanMergeEnd(&gScanTab, kApScanAgeSweeps);
++            ApScanSort(&gScanTab);
++            k = ApKnownPickJoinItems(&gKnownDb, gScanTab.e, gScanTab.n, &s);
++            Say((k >= 0 && s >= 0) ? "  [wake] a known network is still on the last channel -- no full scan"
++                                   : "  [wake] no known network on the last channel -- scanning them all");
++        }
++        if(k < 0 || s < 0){
++            (void)ApScanSweep();
++            k = ApKnownPickJoinItems(&gKnownDb, gScanTab.e, gScanTab.n, &s);
++        }
+         if(k >= 0 && s >= 0){ ApShimSetTargetFromKnown(k, s); SwitchChannel(gShimChannel); }
+     }
+     if(haveWin) (void)ExpMgrConfigWriteLong(&gBus.node, (LogicalAddress)SSB_BAR0_WIN, win);
+@@ -6927,6 +6944,9 @@ static void ApLinkStart(int joined)
+     gLinkStop = 0;
+     ApLinkInit(&gLink, joined, gLinkTick, gLinkKickSeq);
+     ApStatPublish();                      /* k205: before the flag goes up, so the first beacon has a block */
++    /* After a wake the list of the last copy is still published, and the panel and the strip ask for a new one
++     * when they open: the one-shot scan would only hold up the Mac again, 5 s after the join. */
++    if(joined && gApLife && gApLife->loads > 1 && gApLife->lastChannel != 0) gScanBootDone = 1;
+     ApScanPublish2();                     /* k209: the network-list block, so a UI finds it even before the first scan */
+     gStatReset = 1;
+     /* k211: with no network chosen yet (gHaveTarget = 0, an empty known-networks file) the driver is not
+-- 
+2.98.0
+

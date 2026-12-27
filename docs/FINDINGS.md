@@ -198,9 +198,15 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    21.9-23.6 s a loop reading the time. "PHO2" photos also take the interrupted stack and the code's pages; they show:
    13.1-15.1 s a program in OTBind, waiting for the network (WaitForSyncDone). 16.9-21.6 s DAVE's NetBIOS (.NetBIOS_drvr), up
    to 5 tries, each waiting half a second longer. 10.6-12.9 s and 21.9-23.6 s one and the same wait function; it looks like SsbSpinUs
-   of the AirPort Extreme driver, which is unloaded at every sleep and loaded again (13 channels x 120 ms), not confirmed.
-   2.1-10.1 s still has no owner: not gmac_lanLib, which only uses DelayForHardware. The stack was refused for its alignment (8,
-   not 16); mended. SleepLog now lists extensions, control panels and startup items too.
+   of the AirPort Extreme driver, which is unloaded at every sleep and loaded again.
+   **All of it named, 2026-12-27** (`sleep-time-2`; first turn at 26.7 s). Open Transport reloads its drivers with the Finder waiting:
+   - 2-4.4 s AirPort Extreme 3.0 starts, with a scan of 13 channels (1.7 s) to pick the network;
+   - 5.1-13.1 s **gmac_lanLib**, the Ethernet driver in the ROM, waits for a cable that is not there: up to 16 x 0.2 s for the
+     autonegotiation, then 200 x (10 ms + a PHY read) for the link (limit at code offset 0x24AC, `cmpwi r31,200`). That it was not
+     this driver, as first written, was wrong: its DelayForHardware ends in MPDelayUntil. Suspected cause: AppleTalk set to Ethernet;
+   - 13.4-18 s a program's OTBind waits for TCP/IP; 19-24 s DAVE's NetBIOS;
+   - 24.6-26.3 s the AirPort driver's one-shot scan for the network list, 5 s after its join.
+   `airport/wake.patch` (local branch `wake-fast` on upstream 3.0, not pushed) drops both scans after a wake. Not tested yet.
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
    - Reviewed against Linux and mini-9. Test only: a chip that still runs is put on the PCI clock before its PLLs stop
