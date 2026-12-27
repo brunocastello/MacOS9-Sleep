@@ -2,7 +2,7 @@
 #include <MacTypes.h>
 #include "usbwake.h"
 #define kSupportSelector 'SlpS'
-#define kSupportMagic    'SlS1'
+#define kSupportMagic    'SlS2'
 enum {                                      /* state: how far it came. Below kSupportReady nothing was changed */
     kSupportStarted, kSupportUnknownMac, kSupportNoPowerManager, kSupportNoPowerPlugin, kSupportOtherPowerPlugin,
     kSupportDoneByROM, kSupportNoDisplayDriver, kSupportOtherSecondDisplay, kSupportNoCpuHook, kSupportNoSleepQueue,
@@ -17,6 +17,7 @@ typedef struct {
     long genericDrivers, genericOpen, ourDrivers;       /* screen drivers found */
     UInt32 holdBefore, holdAfter;           /* reasons not to sleep, counted by the Power Manager */
     long ethernet;                          /* 1 changed, 2 was so already, 0 not found, or an error */
+    UInt32 ethernetAt;                      /* the driver, in the Name Registry */
     UInt32 requests, demands, wakes;        /* seen in the sleep queue */
     UInt32 here, zoneFrom, zoneTo;          /* this block, and the system heap */
     void (*usb)(Boolean apply, UsbWakeReport *report);

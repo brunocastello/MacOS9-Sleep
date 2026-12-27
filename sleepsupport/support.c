@@ -152,31 +152,33 @@ static Boolean LookAtDisplays(void)
 }
 
 /* ---- the Ethernet driver ---- */
-/* Open Transport loads it again from this property at every wake. With no cable it waits 200 x 20 ms for the link: 50 do. */
+/* With no cable it waits 200 x 20 ms for the link: 50 do. Open Transport runs the driver from the property's own memory (seen
+ * in the first test: a changed copy put in its place was never used), so the word is changed right there. */
+typedef OSStatus (*PropertyPointerProc)(const RegEntryID *, const char *, void **, RegPropertyValueSize *);
 static long ShortenEthernet(void)
 {
+    static const Word kWait[] = { { 0x80 + 0x24AC, 0x2C1F00C8, 0x2C1F0032 } };      /* cmpwi r31,200 -> 50 */
+    static const char kName[] = "lanLib,AAPL,MacOS,PowerPC";
     RegEntryIter cookie;
     RegEntryID entry;
-    RegPropertyValueSize size = 0;
     Boolean done = false;
     long result = 0;
-    static const char kName[] = "lanLib,AAPL,MacOS,PowerPC";
-    if (RegistryEntryIterateCreate(&cookie) != noErr) return -1;
+    CFragConnectionID id;
+    Ptr start = 0, symbol = 0;
+    CFragSymbolClass kind;
+    Str255 message;
+    if (GetSharedLibrary("\pNameRegistryLib", kPowerPCCFragArch, kReferenceCFrag, &id, &start, message) != noErr) return -1;
+    if (FindSymbol(id, "\pRegistryPropertyGetPtr", &symbol, &kind) != noErr) return -2;
+    if (RegistryEntryIterateCreate(&cookie) != noErr) return -3;
     RegistryEntryIDInit(&entry);
     while (result == 0 && RegistryEntrySearch(&cookie, kRegIterContinue, &entry, &done, kName, NULL, 0) == noErr && !done) {
-        Ptr copy;
-        if (RegistryPropertyGetSize(&entry, kName, &size) == noErr && size > 0x2530 && size < 0x40000 &&
-            (copy = NewPtr(size)) != 0) {
-            UInt32 *word = (UInt32 *)(copy + 0x80 + 0x24AC);
-            if (RegistryPropertyGet(&entry, kName, copy, &size) == noErr) {
-                if (*word == 0x2C1F0032) result = 2;
-                else if (*word == 0x2C1F00C8 && word[-1] != 0) {
-                    *word = 0x2C1F0032;             /* cmpwi r31,50 */
-                    result = RegistryPropertySet(&entry, kName, copy, size);
-                    if (result == noErr) result = 1;
-                }
-            }
-            DisposePtr(copy);
+        void *driver = 0;
+        RegPropertyValueSize size = 0;
+        if (((PropertyPointerProc)symbol)(&entry, kName, &driver, &size) == noErr && size > 0x2530 &&
+            InRAM((UInt32)driver) && L((UInt32)driver) == 'Joy!') {
+            gStatus.ethernetAt = (UInt32)driver;
+            result = Check((UInt32)driver, kWait, 1);
+            if (result == 1) Change((UInt32)driver, kWait, 1);
         }
         RegistryEntryIDDispose(&entry);
         RegistryEntryIDInit(&entry);
