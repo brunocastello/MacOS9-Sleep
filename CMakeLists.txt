@@ -48,3 +48,12 @@ foreach(kind "" "Emulator")
     add_custom_command(OUTPUT support${kind}.pef COMMAND ${MAKE_PEF} lib${lib}.so -o support${kind}.pef DEPENDS ${lib})
     add_custom_target(${lib}pef ALL DEPENDS support${kind}.pef)
 endforeach()
+
+# Monitor Probe: can an extension replace the running screen driver? For the emulator only
+add_library(probe SHARED monitorprobe/probe.c)
+target_compile_options(probe PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns --param=min-pagesize=0)
+set_target_properties(probe PROPERTIES
+    LINK_FLAGS "-T ${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.lds -Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/monitorprobe/probe.exp -Wl,--gc-sections -Wl,--gc-keep-exported")
+target_link_libraries(probe InterfaceLib)
+add_custom_command(OUTPUT probe.pef COMMAND ${MAKE_PEF} libprobe.so -o probe.pef DEPENDS probe)
+add_custom_target(probepef ALL DEPENDS probe.pef)

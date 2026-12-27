@@ -8,6 +8,12 @@
 #include <Gestalt.h>
 #include <CodeFragments.h>
 #include "Retro68Runtime.h"
+#ifndef LOAD_SELECTOR                       /* another extension may be made with the same loader */
+#define LOAD_SELECTOR 'SlpS'
+#define LOAD_RESOURCE 'SlpP'
+#define LOAD_ENTRY    "\pSleepSupportEntry"
+#define LOAD_NAME     "\pSleep Support"
+#endif
 
 void _start(void)
 {
@@ -22,8 +28,8 @@ void _start(void)
 
     RETRO68_RELOCATE();
     if (Gestalt(gestaltSysArchitecture, &value) != noErr || value != gestaltPowerPC) return;
-    if (Gestalt('SlpS', &value) == noErr) return;               /* there already */
-    h = Get1Resource('SlpP', 128);
+    if (Gestalt(LOAD_SELECTOR, &value) == noErr) return;               /* there already */
+    h = Get1Resource(LOAD_RESOURCE, 128);
     if (!h) return;
     size = GetHandleSize(h);
     room = NewPtrSys(size + 16);
@@ -33,8 +39,8 @@ void _start(void)
     ReleaseResource(h);
     zone = GetZone();
     SetZone(SystemZone());
-    err = GetMemFragment(at, size, "\pSleep Support", kPrivateCFragCopy, &id, &start, message);
+    err = GetMemFragment(at, size, LOAD_NAME, kPrivateCFragCopy, &id, &start, message);
     SetZone(zone);
     if (err != noErr) { DisposePtr(room); return; }
-    if (FindSymbol(id, "\pSleepSupportEntry", &entry, &kind) == noErr) ((void (*)(void))entry)();
+    if (FindSymbol(id, LOAD_ENTRY, &entry, &kind) == noErr) ((void (*)(void))entry)();
 }
