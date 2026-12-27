@@ -130,3 +130,11 @@ A sleep with both screens came back well. Open, both seen by the user:
    and what depth/gamma the Display Manager sets later (Diag records of snowy.c).
 2. After one sleep the sound volume came back loud, and went to the set value only when the Sound panel was opened. Same fault as in FINDINGS.md "The volume after a wake",
    believed fixed in Sound Support (branch sleep-volume of MacOS9-Audio); SoundCheck's "Check Log" lists what set the volume.
+
+**Answers of the user, and Monitor Support 1.0d4 (2026-12-27, not yet run on the iBook):** the phantom display is gone without a monitor. The startup window begins dark and gets
+lighter (so not the depth): the generic driver holds "Mac Standard Gamma" in its code, but presumably cannot load it into this chip, so the palette stays as Open Firmware left it,
+until ours loads the table. The light one is right. Before the extension loads nothing can be done with the original ROM, so our driver now only keeps
+the table (`gammaWaits`) until Control 204; the extension sends that from a Notification Manager response, which runs with the first application. In QEMU: extension at tick
+958, window gone about 1024-1067, response at 1455 with the desktop already there, so the desktop may be dark for a moment. QEMU's driver answers 204 with -50, ours is untested.
+MonitorCheck now lists the requests to our drivers with their ticks.
+Loud volume after a wake: twice so far, once without and once with the external monitor. The Sound Support in use has the event list; SoundCheck reads it (before a restart).
