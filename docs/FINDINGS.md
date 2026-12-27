@@ -100,19 +100,24 @@ unknown owner is what still refuses sleep with the plugin in: find it before rea
 Display sleep reaches the ndrv as cscSetSync 7/7 then cscSetPowerState 2; waking as cscSetPowerState 3 then
 cscSetSync 0/7.
 
+**Hardware, HoldOwner (2026-12-27, Multiprocessing folder out): second owner confirmed.** Hold 2;
+`.Display_Video_Apple_COFB` is open once on `ATY,Snowy_B`, our `.Display_Snowy` on `ATY,Snowy_A`. Only that driver and the
+via-pmu drivers import `PMBridgeAcknowledge`. With the plugin in, it alone keeps the count at 1.
+
+User's requirement (2026-12-27): the second output must stay (OS 9 shows it as a phantom display; an external monitor
+will be used later). So only the generic driver's two hold calls are patched, never the node or the driver. Real support
+for that output, and hiding it when nothing is connected, belong in MacOS9-Video later.
+
 ## Next: real sleep
 
-1. Second owner of the hold: in the code, the ROM's generic screen driver `.Display_Video_Apple_COFB` (parcel
-   `Non-existent hardware-0.0d0`, prop `cofb`). Its open takes the hold (0x1404 -> 0x5b28) and only its close gives it
-   back (0x1ab4 -> 0x5b58); a failed open does not (0x19bc). It serves any display node without a driver of its own,
-   and our ndrv takes only `ATY,Snowy_A`, so it is probably on `ATY,Snowy_B`, the second output. `holdowner/` checks
-   that (read only). Fix once confirmed: keep that driver from taking the hold. Do not ship the fix before 2 and 3: with
-   the plugin in, the count would reach 0 and real sleep would be allowed.
-   User's requirement (2026-12-27): the second output must stay. OS 9 shows it as a phantom display even with nothing
-   connected; it was left alone in MacOS9-Video on purpose, for use with an external monitor later. So do not remove or
-   block the `ATY,Snowy_B` node or its driver: patch only the two hold calls (0x5b28 and 0x5b58, always both, since a
-   lone release would take away via-pmu-99's hold). Real support for that output belongs in our ndrv, which must then
-   also bring it back after sleep.
-2. Port mini-9 `sleepfix.c`: Intrepid FCR bits in via-pmu-99, usb@1a clock, NEC OHCI, FCR5.
-3. Radeon: save and reinitialise in our ndrv (Linux radeon_pm.c, this family is powered off in sleep).
+1. Done, NOT on hardware: `tools/patch_sleep.py` (checked by disassembly; changes only the listed words).
+   - Generic screen driver: no longer takes or frees the hold.
+   - via-pmu-99: Intrepid's bits when the I/O chip goes off. All 16 words of mini-9's fix match this ROM.
+   - via-pmu-99: FCR5 saved in MBCR's place, put back right after the CPU wakes and again with the other FCRs.
+   **Do not ship it before 2 and 3**: with the plugin in, the hold would be 0 and closing the lid would really sleep.
+2. USB: usb@1a's clock gate and the NEC controllers' lost PCI configuration (mini-9 `FixUsb`, `UsbKeepHandler`; run time,
+   from the Power Manager's device list at globals+0x308). Apple's OHCI driver is ndrv -20776 `pciclass,0c0310`.
+3. Radeon: our ndrv needs a power handler that saves the registers and starts the chip again. Linux
+   `radeon_reinitialize_M10` is the reference for this family. That file is GPL-2.0 and MacOS9-Video is MIT: keep any code
+   derived from it in its own GPL file, and decide with the user before anything is merged into the public repo.
 4. Only then a first sleep test, with the plugin in. Until then: lid open, no Sleep.
