@@ -237,8 +237,6 @@ static Boolean HookIn(UInt32 from, UInt32 to)
 }
 
 static UInt32 gPlugin;
-void UsbWakePlugin(UInt32 data) { gPlugin = data; }
-
 static void HookCpu(void)
 {
     UInt32 zone = L(0x2A6), end;
@@ -246,6 +244,13 @@ static void HookCpu(void)
     if (gPlugin) { gSeen.cpuHook = HookIn(gPlugin, gPlugin + 0xA00) ? 3 : -1; return; }
     end = InRAM(zone) && InRAM(L(zone) & ~3UL) ? L(zone) & ~3UL : 0x3000;
     gSeen.cpuHook = HookIn(0x3000, end) ? 1 : HookIn(end, L(0x108) - 4) ? 2 : -1;
+}
+
+long UsbWakePlugin(UInt32 data)
+{
+    gPlugin = data;
+    HookCpu();
+    return gSeen.cpuHook;
 }
 
 /* Apple's driver (ndrv -20776): its globals, if this handler is its own and it has the clock usb2. */

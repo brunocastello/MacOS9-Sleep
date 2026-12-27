@@ -14,6 +14,7 @@ typedef struct {
     UsbWakeSeen seen;
 } UsbWakeReport;
 /* Finds the USB controllers' power handlers. apply: also makes them ready for a sleep; harmless to repeat. */
-/* Where via-pmu-99's data is, if known: saves the search through all memory. */
-void UsbWakePlugin(UInt32 data);
+/* At startup, with the address of via-pmu-99's data: only the hook around the CPU's sleep (> 0: it is in place). The
+ * controllers wait for the first sleep: until then the system may still replace their handlers. */
+long UsbWakePlugin(UInt32 data);
 void UsbWakePrepare(Boolean apply, UsbWakeReport *report);

@@ -202,7 +202,6 @@ static SleepQRec gQueue;
 
 static long Start(void)
 {
-    static UsbWakeReport usb;
     int plugin, generic;
     if (!KnownMac()) return kSupportUnknownMac;
     if (!FindPowerManager()) return kSupportNoPowerManager;
@@ -220,9 +219,7 @@ static long Start(void)
     generic = gStatus.genericDrivers ? Check(gGenericCode, kGenericVideo, COUNT(kGenericVideo)) : 2;
     if (generic == 0) return kSupportOtherSecondDisplay;
 
-    UsbWakePlugin(gStatus.plugin);
-    UsbWakePrepare(true, &usb);
-    if (usb.seen.cpuHook <= 0) return kSupportNoCpuHook;
+    if (UsbWakePlugin(gStatus.plugin) <= 0) return kSupportNoCpuHook;
     gQueue.sleepQType = slpQType;
     gQueue.sleepQProc = (SleepQUPP)&gOnSleep;
     SleepQInstall(&gQueue);
