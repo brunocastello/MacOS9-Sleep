@@ -734,7 +734,12 @@ static OSStatus TakeOver(const RegEntryID *node)
 #ifdef SECOND_OUTPUT
     g.keepPicture = g.keepPicture && g.room >= (UInt32)(kSpare + n * 4) && (Reg(SURFACE_CNTL) & kSwapFields) == kSwap32;
 #endif
-    for (k = 0; k < 8; k++) if (Reg(SURFACE_LOWER(k)) <= (UInt32)(g.offset + kSpare + n * 4) && Reg(SURFACE_UPPER(k)) >= (UInt32)(g.offset + kSpare)) g.keepPicture = false;
+    for (k = 0; k < 8 && g.keepPicture; k++) {
+        UInt32 lower = Reg(SURFACE_LOWER(k)), upper = Reg(SURFACE_UPPER(k));
+        if (lower > (UInt32)(g.offset + kSpare + n * 4) || upper < (UInt32)(g.offset + kSpare)) continue;
+        if (lower <= (UInt32)g.offset) SetReg(SURFACE_UPPER(k), (UInt32)(g.offset + kSpare - 1));      /* the screen's own: it need not reach so far */
+        else g.keepPicture = false;
+    }
     if (!g.keepPicture) return OpenVideo();
 #ifndef SECOND_OUTPUT
     Swapping(32);
