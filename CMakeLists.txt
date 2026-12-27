@@ -21,6 +21,9 @@ target_link_libraries(LightLog NameRegistryLib)
 add_application(HoldOwner holdowner/holdowner.c TYPE "APPL" CREATOR "SlpH")
 target_link_libraries(HoldOwner NameRegistryLib)
 
+add_application(MonitorCheck monitorcheck/monitorcheck.c TYPE "APPL" CREATOR "MonC")
+target_link_libraries(MonitorCheck NameRegistryLib)
+
 add_application(SleepLog sleeplog/sleeplog.c sleeplog/sleeplog.r TYPE "APPL" CREATOR "SlpG")
 target_link_libraries(SleepLog NameRegistryLib /tmp/InterfacesAndLibraries/Libraries/PPCLibraries/CursorDevicesGlue.o)
 
@@ -49,11 +52,17 @@ foreach(kind "" "Emulator")
     add_custom_target(${lib}pef ALL DEPENDS support${kind}.pef)
 endforeach()
 
-# Monitor Probe: can an extension replace the running screen driver? For the emulator only
-add_library(probe SHARED monitorprobe/probe.c)
-target_compile_options(probe PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns --param=min-pagesize=0)
-set_target_properties(probe PROPERTIES
-    LINK_FLAGS "-T ${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.lds -Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/monitorprobe/probe.exp -Wl,--gc-sections -Wl,--gc-keep-exported")
-target_link_libraries(probe InterfaceLib)
-add_custom_command(OUTPUT probe.pef COMMAND ${MAKE_PEF} libprobe.so -o probe.pef DEPENDS probe)
-add_custom_target(probepef ALL DEPENDS probe.pef)
+# the extension Monitor Support: the same loader, this PowerPC part, and snowy.pef as its resource 'ndrv' 128
+foreach(kind "" "Emulator")
+    set(lib monitor${kind})
+    add_library(${lib} SHARED monitorsupport/monitor.c)
+    target_compile_options(${lib} PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns --param=min-pagesize=0)
+    if(kind)
+        target_compile_definitions(${lib} PRIVATE MONITOR_SUPPORT_EMULATOR)
+    endif()
+    set_target_properties(${lib} PROPERTIES
+        LINK_FLAGS "-T ${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.lds -Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/monitorsupport/monitor.exp -Wl,--gc-sections -Wl,--gc-keep-exported")
+    target_link_libraries(${lib} NameRegistryLib InterfaceLib)
+    add_custom_command(OUTPUT monitor${kind}.pef COMMAND ${MAKE_PEF} lib${lib}.so -o monitor${kind}.pef DEPENDS ${lib})
+    add_custom_target(${lib}pef ALL DEPENDS monitor${kind}.pef)
+endforeach()

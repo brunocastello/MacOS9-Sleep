@@ -513,6 +513,23 @@ static void Back(Boolean lost, UInt32 light)
 }
 static void Settled(void) { if (!g.asleep) KeepTicking(); }
 
+/* In the place of another driver that is in use (Monitor Support): already open, and the picture on the screen stays. */
+static OSStatus TakeOver(const RegEntryID *node)
+{
+    volatile UInt32 *screen;
+    long i, n;
+    OSStatus err = InitVideo(node);
+    if (err != noErr) return err;
+    screen = (volatile UInt32 *)Base();
+    n = PictureWords(g.depth);
+    MakeRoom();
+    if (g.picture) for (i = 0; i < n; i++) g.picture[i] = screen[i];
+    err = OpenVideo();
+    if (g.picture) for (i = 0; i < n; i++) screen[i] = g.picture[i];
+    __asm__ volatile("eieio");
+    return err;
+}
+
 static OSStatus Partner(SleepPartner *p)
 {
     if (!p || !g.running) return statusErr;
@@ -798,7 +815,7 @@ OSStatus DoDriverIO(AddressSpaceID space, IOCommandID id, IOCommandContents cont
     (void)space;
     switch (code) {
     case kInitializeCommand:    err = InitVideo(&contents.initialInfo->deviceEntry); break;
-    case kReplaceCommand:       err = InitVideo(&contents.replaceInfo->deviceEntry); break;
+    case kReplaceCommand:       err = TakeOver(&contents.replaceInfo->deviceEntry); break;
     case kFinalizeCommand:
     case kSupersededCommand:    err = CloseVideo(); break;
     case kOpenCommand:          err = OpenVideo(); break;
