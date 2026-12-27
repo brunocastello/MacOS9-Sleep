@@ -63,7 +63,8 @@ disabled, 0x129 bit 2 asleep.
   'mpxf', and their 'cpup' resources. Our patched file has the right type, creator and code.
 - Core99Plugin compares only the first string of `compatible`; uni-n "uni-north", interrupt-controller
   "chrp,open-pic" and mac-io "Keylargo" all match the device tree. `plugincheck/` reads all of this on the iBook.
-- Unexplained: the driver's request count read back as 0 although the sync requests reached it.
+- The driver's request count read back as 0 because DimCheck used Status(), which passes no address in (fixed; that
+  run wrote the record to a stray address, harmless after a restart).
 
 **Hardware, PluginCheck (2026-12-26):** the installed plugin is the patched one and it IS registered (`MPCpuPlugin(0)`
 = 1, cput 0x111), yet the Power Manager still holds sleep and dimming back (0x538 = 1). In the code only via-pmu-99's
@@ -77,4 +78,11 @@ own note says it saw the plugin (data+0x648 = 1; `P99SetProcessorSpeed` also set
 still open. It must be known before real sleep, not for display sleep.
 
 Fix for the display alone: `tools/patch_dimming.py` makes `CheckDimTimer` and `CheckForUnDim` ignore the hold; sleep,
-doze and the alert still obey it. It needs no CPU plugin. Built as sleep-rom-test-2, not booted yet.
+doze and the alert still obey it. It needs no CPU plugin. **Hardware (2026-12-27): sleep-rom-test-2 passed**, the
+display sleeps and comes back.
+
+**Open: the light and a loss of power (user report, 2026-12-27).** When the mains failed and the iBook went on battery
+the light went out or almost out, F1/F2 did not help, and a restart brought it back. The ROM's light driver reacts to
+the power source (callback 0x2380), but its mains and battery tables are identical for this panel (data 0x6b0, 0x6d0),
+so that alone does not explain it. Suspects: the light driver left in a state other than 7, or the PMU or the old
+battery itself. `lightlog/` records registers, driver state (Status 0x5301 step, 0x530a state, 0x530b level) and battery.

@@ -15,6 +15,9 @@ target_link_libraries(PluginCheck NameRegistryLib)
 add_application(HoldTest holdtest/holdtest.c TYPE "APPL" CREATOR "SlpH")
 target_link_libraries(HoldTest NameRegistryLib)
 
+add_application(LightLog lightlog/lightlog.c TYPE "APPL" CREATOR "SlpG")
+target_link_libraries(LightLog NameRegistryLib)
+
 # the driver as an ndrv: no runtime library, linked as classicvirtio does (video/ndrv.lds, MIT)
 add_library(snowy SHARED video/snowy.c)
 target_compile_options(snowy PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns)

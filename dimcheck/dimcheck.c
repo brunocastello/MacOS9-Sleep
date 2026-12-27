@@ -102,8 +102,16 @@ static Diag gDiag;
 static void Requests(void)
 {
     void *to = &gDiag;
+    CntrlParam pb;
     long i, first;
-    OSErr err = Status((**GetMainDevice()).gdRefNum, kDiagCode, &to);
+    OSErr err;
+    pb.ioCompletion = NULL;                 /* Status() would not pass the address in */
+    pb.ioNamePtr = NULL;
+    pb.ioVRefNum = 0;
+    pb.ioCRefNum = (**GetMainDevice()).gdRefNum;
+    pb.csCode = kDiagCode;
+    BlockMoveData(&to, pb.csParam, sizeof(to));
+    err = PBStatusSync((ParmBlkPtr)&pb);
     Item("driver's record: error", (UInt32)(long)err);
     if (err != noErr) return;
     Item("requests", (UInt32)gDiag.calls);
