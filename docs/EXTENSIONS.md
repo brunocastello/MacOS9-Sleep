@@ -43,3 +43,17 @@ phantom second display, and enable the second output only when a monitor is real
 video adapter, so that part cannot be tested yet.
 
 "iBook Sound" is to be renamed **"Sound Support"** (user, 2026-12-27). Not done yet; on the Mac the old file has to go when the new one comes.
+
+## Step 1 written: Sleep Support 1.0d1 (2026-12-27), not yet run on the iBook
+
+`sleepsupport/`: `loader.c` (68K INIT) puts the PowerPC part (`support.c`, `usbwake.c`) from a resource into the system heap and
+calls it once; `tools/mkext.py` makes the file. In order: is the Mac in the table; via-pmu-99 through the Power Manager's own pointer, all 27
+words as expected; our screen driver present; the hook around the CPU's sleep; an entry in the sleep queue, which is called before any device
+(it readies the USB controllers); the words; the Ethernet word in the property `lanLib,AAPL,MacOS,PowerPC`, from which Open Transport is
+expected to load the driver again at each wake (to be confirmed by the time of the way back); last, the generic screen driver's hold.
+If anything is not as expected nothing is changed, and the Mac refuses to sleep as before. Gestalt 'SlpS' tells how far it came; SleepLog writes it.
+- The ROM for it has via-pmu-99, the generic screen driver, NativePowerMgrLib and gmac_lanLib as in the original, and still the video:
+  snowy.pef (without usbwake.c) and backlight's "ATY,". sha256 of the .bin 046ae578.... `radeonwake.c` is still in snowy.
+- On the ROM used until now the extension finds the words changed already and does nothing (state 5).
+- Tested in QEMU (mac99, on a copy of the user's disk) with that ROM: starts, stays resident, 27 words, property changed, its sleep routine is
+  called and returns. Not testable there: the hold, our screen driver, a real sleep.
