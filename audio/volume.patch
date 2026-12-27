@@ -126,7 +126,7 @@ index a24b1cb..60db000 100644
 +    struct { unsigned long ticks; long what, value; } event[kKeptEvents];
 +} Kept;
 diff --git a/extension/output.c b/extension/output.c
-index 5e63d4f..675a9a2 100644
+index 5e63d4f..d84ca8e 100644
 --- a/extension/output.c
 +++ b/extension/output.c
 @@ -1,4 +1,4 @@
@@ -260,7 +260,14 @@ index 5e63d4f..675a9a2 100644
  }
  
  /* Allocates and writes a file: only from calls that can never come at interrupt time (the last close and
-@@ -96,7 +164,7 @@ static void SaveSettings(void)
+@@ -90,13 +158,13 @@ static void LoadSettings(void)
+ static void SaveSettings(void)
+ {
+     Handle h;
+-    if (!gDirty) return;
++    if (!gDirty || !gKnown) return;
+     gDirty = 0;
+     h = NewHandle(sizeof(Settings));
      if (!h) return;
      ((Settings *)*h)->volume = gVolume;
      ((Settings *)*h)->mute = gMute;
