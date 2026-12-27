@@ -1,21 +1,42 @@
-From 5ad44ee04a307dbf500e2c00b0cb91ddf35e2fb8 Mon Sep 17 00:00:00 2001
-From: =?UTF-8?q?Bruno=20Castell=C3=B3?=
- <23453202+brunocastello@users.noreply.github.com>
-Date: Sun, 27 Dec 2026 16:54:08 -0300
-Subject: [PATCH] driver: keep the volume in memory, so that an unreadable file
- does not mean full volume; check: list what set it
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
----
- check/check.c      | 27 +++++++++++++++++
- common/diag.h      | 13 ++++++++
- extension/output.c | 74 ++++++++++++++++++++++++++++++++++++++++------
- 3 files changed, 105 insertions(+), 9 deletions(-)
-
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 49176db..d780933 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -24,7 +24,7 @@ add_custom_command(OUTPUT iBookSound.pef
+ add_custom_command(OUTPUT iBookSound.bin
+     COMMAND ${REZ} ${REZ_FLAGS} ${CMAKE_CURRENT_SOURCE_DIR}/extension/output.r
+             ${CMAKE_CURRENT_SOURCE_DIR}/extension/icons.r
+-            -o "iBook Sound" --cc iBookSound.bin -t "thng" -c "iBkS"
++            -o "Sound Support" --cc iBookSound.bin -t "thng" -c "iBkS"
+     DEPENDS iBookSound.pef ${CMAKE_CURRENT_SOURCE_DIR}/extension/output.r ${CMAKE_CURRENT_SOURCE_DIR}/extension/icons.r
+     VERBATIM)
+ add_custom_target(iBookSound ALL DEPENDS iBookSound.bin)
+diff --git a/README.md b/README.md
+index 534c5d9..56d9fc2 100644
+--- a/README.md
++++ b/README.md
+@@ -8,7 +8,7 @@
+ > You are kindly invited to close this page and write your code line-by-line in `ed` or `vim`. Everyone else, enjoy!
+ 
+ The 12" iBook G4 (PowerBook6,7) has a TAS3004 codec that Mac OS 9 does not drive, so the Sound control panel
+-lists no output device. The **iBook Sound** extension adds one:
++lists no output device. The **Sound Support** extension adds one:
+ 
+ - system, alert, video and program sound through the speakers
+ - volume, mute and balance
 diff --git a/check/check.c b/check/check.c
-index 27d4de8..05bab33 100644
+index 27d4de8..fdda8b2 100644
 --- a/check/check.c
 +++ b/check/check.c
+@@ -1,6 +1,6 @@
+-/* Sound Check: works the "iBook Sound" driver hard from an application, so that faults show up here.
++/* Sound Check: works the "Sound Support" driver hard from an application, so that faults show up here.
+  *
+- * With the extension installed it tests that one. Without it, it loads an "iBook Sound" file from the
++ * With the extension installed it tests that one. Without it, it loads an "Sound Support" file from the
+  * desktop. Each step is written to "Check Log" on the desktop before it is taken, so after a crash the
+  * last line tells where it stopped.
+  *
 @@ -18,6 +18,7 @@
  #include <Resources.h>
  #include <Components.h>
@@ -56,14 +77,20 @@ index 27d4de8..05bab33 100644
  static void Wait(long ticks)
  {
      EventRecord e;
-@@ -272,6 +298,7 @@ int main(void)
+@@ -272,10 +298,11 @@ int main(void)
      component = FindNextComponent(0, &want);
      installed = component != 0;
      Say("---- a new run ----");
 +    SayKept();
      SayN("extension already installed", installed);
      if (!installed) {
-         err = FSMakeFSSpec(gVRef, gDir, "\piBook Sound", &file);
+-        err = FSMakeFSSpec(gVRef, gDir, "\piBook Sound", &file);
+-        SayN("find iBook Sound on the desktop, result", err);
++        err = FSMakeFSSpec(gVRef, gDir, "\pSound Support", &file);
++        SayN("find Sound Support on the desktop, result", err);
+         if (err == noErr) resFile = FSpOpenResFile(&file, fsRdPerm);
+         if (resFile != -1) {
+             Say("register the component");
 diff --git a/common/diag.h b/common/diag.h
 index a24b1cb..60db000 100644
 --- a/common/diag.h
@@ -86,9 +113,15 @@ index a24b1cb..60db000 100644
 +    struct { unsigned long ticks; long what, value; } event[kKeptEvents];
 +} Kept;
 diff --git a/extension/output.c b/extension/output.c
-index 5e63d4f..fc0c79f 100644
+index 5e63d4f..f07a170 100644
 --- a/extension/output.c
 +++ b/extension/output.c
+@@ -1,4 +1,4 @@
+-/* "iBook Sound": a sound output for the 12" iBook G4 mid 2005 under Mac OS 9.
++/* "Sound Support" (until 1.0 "iBook Sound"): a sound output for the 12" iBook G4 mid 2005 under Mac OS 9.
+  *
+  * A Component Manager file (type 'thng') for the Extensions folder. It holds one 'sdev' component in
+  * PowerPC code. The Sound Manager does the mixing with Apple's mixer; this plays the result through the
 @@ -17,6 +17,8 @@
  #include <DriverServices.h>
  #include <MixedMode.h>
@@ -98,7 +131,7 @@ index 5e63d4f..fc0c79f 100644
  #include "../common/hardware.h"
  #include "../common/diag.h"
  
-@@ -74,15 +76,69 @@ static int IsOurMachine(void)
+@@ -74,15 +76,70 @@ static int IsOurMachine(void)
  }
  
  /* ---- settings ---- */
@@ -140,6 +173,7 @@ index 5e63d4f..fc0c79f 100644
 +
 +/* From the file once after startup, from memory after that: a file that cannot be read just then would
 + * leave the volume at full. */
++/* The preference keeps the extension's old name, so that nobody's volume is lost. */
  static void LoadSettings(void)
  {
 -    Handle h = NewHandle(sizeof(Settings));
@@ -174,7 +208,7 @@ index 5e63d4f..fc0c79f 100644
  }
  
  /* Allocates and writes a file: only from calls that can never come at interrupt time (the last close and
-@@ -96,7 +152,7 @@ static void SaveSettings(void)
+@@ -96,7 +153,7 @@ static void SaveSettings(void)
      if (!h) return;
      ((Settings *)*h)->volume = gVolume;
      ((Settings *)*h)->mute = gMute;
@@ -183,7 +217,7 @@ index 5e63d4f..fc0c79f 100644
      DisposeHandle(h);
  }
  
-@@ -325,9 +381,9 @@ static ComponentResult SetInfo(SoundSource source, OSType selector, void *p)
+@@ -325,9 +382,9 @@ static ComponentResult SetInfo(SoundSource source, OSType selector, void *p)
      case siNumberChannels:  return (long)p == 2 ? noErr : notEnoughHardwareErr;
      case siSampleRate:      return (UInt32)p == kRate44100 ? noErr : siInvalidSampleRate;
      case siSpeakerVolume:
@@ -195,6 +229,15 @@ index 5e63d4f..fc0c79f 100644
      default:
          return gMixer ? SoundComponentSetInfo(gMixer, source, selector, p) : siUnknownInfoType;
      }
--- 
-2.98.0
-
+diff --git a/extension/output.r b/extension/output.r
+index 718124f..06aa264 100644
+--- a/extension/output.r
++++ b/extension/output.r
+@@ -1,6 +1,6 @@
+ /* The component's description. Laid out by hand: ComponentResource, then ComponentResourceExtension and
+  * one ComponentPlatformInfo (Components.h). 'sdev' 'iBkS' 'TPsn'. */
+-data 'thng' (128, "iBook Sound", purgeable) {
++data 'thng' (128, "Sound Support", purgeable) {
+     $"73646576" $"69426B53" $"5450736E"     /* type, subtype, manufacturer */
+     $"80000000" $"00000000"                 /* wants the register message; mask */
+     $"00000000" $"0000"                     /* no 68K code: PowerPC only, see below */
