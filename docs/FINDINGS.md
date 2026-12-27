@@ -102,7 +102,12 @@ cscSetSync 0/7.
 
 ## Next: real sleep
 
-1. Find the second owner of the hold (boot 3, compressed System resources, extensions; `PMBridgeAcknowledge(1)`).
+1. Second owner of the hold: in the code, the ROM's generic screen driver `.Display_Video_Apple_COFB` (parcel
+   `Non-existent hardware-0.0d0`, prop `cofb`). Its open takes the hold (0x1404 -> 0x5b28) and only its close gives it
+   back (0x1ab4 -> 0x5b58); a failed open does not (0x19bc). It serves any display node without a driver of its own,
+   and our ndrv takes only `ATY,Snowy_A`, so it is probably on `ATY,Snowy_B`, the second output. `holdowner/` checks
+   that (read only). Fix once confirmed: keep that driver from taking the hold. Do not ship the fix before 2 and 3: with
+   the plugin in, the count would reach 0 and real sleep would be allowed.
 2. Port mini-9 `sleepfix.c`: Intrepid FCR bits in via-pmu-99, usb@1a clock, NEC OHCI, FCR5.
 3. Radeon: save and reinitialise in our ndrv (Linux radeon_pm.c, this family is powered off in sleep).
 4. Only then a first sleep test, with the plugin in. Until then: lid open, no Sleep.
