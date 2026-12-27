@@ -234,7 +234,9 @@ static long Start(void)
         if (gStatus.genericOpen && gStatus.holdBefore) gAcknowledge(false);
     }
 #ifdef SLEEP_SUPPORT_EMULATOR
-    L(L(0xD18) + 0x344) &= ~0x2000UL;       /* QEMU's case is always open, which refuses a sleep before anyone is asked */
+    /* QEMU's case is always open, which refuses a sleep before anyone is asked: call it as the Power Manager would */
+    (void)CallUniversalProc((UniversalProcPtr)gQueue.sleepQProc, uppSleepQProcInfo, (long)sleepRequest, &gQueue);
+    (void)CallUniversalProc((UniversalProcPtr)gQueue.sleepQProc, uppSleepQProcInfo, (long)sleepWakeUp, &gQueue);
 #endif
     gStatus.holdAfter = L(L(0xD18) + 0x538);
     return kSupportReady;
