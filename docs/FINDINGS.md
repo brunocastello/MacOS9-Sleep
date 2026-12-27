@@ -159,13 +159,17 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    the same ratio. So the video driver and the ROM need nothing for this. Who empties the list was not looked up.
    Fix in MacOS9-Trackpad, branch `sleep-wake`: each report looks for the device in the list (CursorDeviceNextDevice,
    0x8414, only walks it); if it is gone, a silent notification leads to system task time, where a new one is made.
-   This replaces both earlier attempts there. Not tested on hardware yet.
+   This replaces both earlier attempts there. **PASSED on the iBook, 2026-12-27** (bb459e8): the trackpad works after the wake.
    Also seen: the Magic Mouse does not wake the iBook, and a USB stick is disconnected by the sleep, with an alert.
-   **USB wake, 2026-12-27, not tested yet:** from mini-9, `usbwake.c` now arms the NEC controllers (D3, PME on; on the mini
+   **USB wake, 2026-12-27, PASSED on the iBook** (one sleep): the Magic Mouse woke it, and the USB stick stayed connected,
+   without an alert. From mini-9, `usbwake.c` now arms the NEC controllers (D3, PME on; on the mini
    they then keep their state) and Intrepid's ports (FCR3 / FCR1 around MPCpuPlugin(12,3), hooked in via-pmu-99's data
    at 0x124). Only ports with a device are armed. A Bluetooth device also needs "Allow Bluetooth devices to wake this
-   computer" in the Bluetooth panel, which turns on the module's own remote wakeup. Not known: which bus the iBook's
-   Bluetooth module is on, and whether the trackpad can signal a wake by touch. ROM in sleep-usb-1, .bin sha256
+   computer" in the Bluetooth panel, which turns on the module's own remote wakeup. In the log: both NEC
+   controllers kept their state (lost 0), the stick's port reads 103 before and after; the resume bit of Intrepid's first
+   port was set (FCR3 0F4F0040), and both its ports are in use, so the Bluetooth module is most likely on it. The hook
+   was found outside the system heap. Not tested: wake by key and by trackpad with this ROM, a gamepad, repeated and
+   long sleeps. ROM in sleep-usb-1, .bin sha256
    4da70258....
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
