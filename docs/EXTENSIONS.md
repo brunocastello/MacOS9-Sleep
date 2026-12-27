@@ -96,3 +96,13 @@ backlight's "ATY," only. That ROM needs 1.0d3: with 1.0d2 nothing would start th
   640x480 with QEMU's, 1024x768 with ours. So a smaller resolution or fewer colours chosen by the user may not come back at startup. Open.
 - `monitorcheck/` (MonitorCheck, log "Monitor Log") tells what the Mac knows of the second output, for the phantom display: one log without
   a monitor, one started with a monitor. The user has found the adapter.
+
+**1.0d1 on the iBook (2026-12-27):** with the original ROM: state ready, same picture address (98008000), hold 2 -> 1 -> 0 after Sleep Support, light driver
+corrected. Two Monitor Logs, without and with a monitor (their files are not in the repository). What they say of the second output, ATY,Snowy_B:
+- Open Firmware's "display-type" is NONE without a monitor (800x600 in the node, the CRTC off) and CRT with one (640x480 at 60 Hz, CRTC2 running,
+  picture at 99008000, 32 bits); the monitor shows OS 9's picture through the generic driver. The node has no EDID in either case.
+- 1.0d2 takes the screen away when it is NONE (`DMRemoveDisplay`); in QEMU with two cards 2 screens -> 1, and it stays so. The generic driver stays open.
+- Wanted by the user next: our driver for the external monitor too, all colour depths, and the resolutions from the monitor's EDID instead of
+  a fixed list, up to the largest possible. MonitorCheck now reads the EDID over the cable (`video/ddc.h`), and the clocks.
+  The chip has 32 MB, the second picture starts at 16 MB: 2560x1600 fits in millions, 3840x2160 only in thousands.
+- Not looked at yet: a sleep with a monitor connected.
