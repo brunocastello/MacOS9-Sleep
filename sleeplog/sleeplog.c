@@ -17,7 +17,9 @@
 #include <NameRegistry.h>
 #include <Devices.h>
 #include <Sound.h>
+#include <Gestalt.h>
 #include "../video/sleeptest.h"
+#include "tp_shared.h"         /* from MacOS9-Trackpad, MIT */
 
 static char gText[48000];
 static long gUsed = 0;
@@ -134,9 +136,43 @@ static Boolean Stop(UInt32 ticks)              /* waits; true if a key was press
     return false;
 }
 
+static void Hex(const volatile UInt8 *p, int n)
+{
+    char s[3];
+    s[2] = 0;
+    while (n-- > 0) { s[0] = "0123456789ABCDEF"[*p >> 4]; s[1] = "0123456789ABCDEF"[*p & 15]; p++; Put(s); }
+    Put("\r");
+}
+
+/* What the trackpad really sends: the last report and the driver's state. */
+static void Pad(void)
+{
+    long value = 0;
+    const TpBlock *b;
+    if (Gestalt(kTpSelector, &value) != noErr || ((const TpBlock *)value)->magic != kTpMagic) { Put("  no Trackpad Driver\r"); return; }
+    b = (const TpBlock *)value;
+    Item("  pad stage", b->stage);
+    Item("  pad reports", b->reads);
+    Item("  pad read errors", b->readErrors);
+    Item("  pad last error", (UInt32)b->lastErr);
+    Item("  pad error stage", b->errStage);
+    Item("  pad length", b->lastLen);
+    Item("  pad fingers", b->fingers);
+    Item("  pad loads", b->inits);
+    Item("  pad sleeps", b->sleeps);
+    Item("  pad wakes", b->wakes);
+    Item("  pad restarts", b->restarts);
+    Item("  pad short reports", b->shortReports);
+    Item("  pad cursor device", (UInt32)b->cursor);
+    Put("  pad mode before "); Hex(b->modeBefore, 8);
+    Put("  pad mode after  "); Hex(b->modeAfter, 8);
+    Put("  pad report "); Hex(b->last, kTpReportLen);
+}
+
 static void Sample(void)
 {
     Item("ticks", TickCount());
+    Pad();
     if (Call(false, kSleepReportCode, &gReport) != noErr) { Put("  no answer\r"); return; }
     Item("  frames", gReport.frames);
     Item("  frame interrupts on", gReport.interrupts);
