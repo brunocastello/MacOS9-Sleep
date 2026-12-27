@@ -1,0 +1,200 @@
+From 5ad44ee04a307dbf500e2c00b0cb91ddf35e2fb8 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Bruno=20Castell=C3=B3?=
+ <23453202+brunocastello@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 16:54:08 -0300
+Subject: [PATCH] driver: keep the volume in memory, so that an unreadable file
+ does not mean full volume; check: list what set it
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ check/check.c      | 27 +++++++++++++++++
+ common/diag.h      | 13 ++++++++
+ extension/output.c | 74 ++++++++++++++++++++++++++++++++++++++++------
+ 3 files changed, 105 insertions(+), 9 deletions(-)
+
+diff --git a/check/check.c b/check/check.c
+index 27d4de8..05bab33 100644
+--- a/check/check.c
++++ b/check/check.c
+@@ -18,6 +18,7 @@
+ #include <Resources.h>
+ #include <Components.h>
+ #include <Sound.h>
++#include <Gestalt.h>
+ #include "../common/diag.h"
+ 
+ #define kLines 16
+@@ -97,6 +98,31 @@ static void SayDiag(const char *when)
+     Emit(l, n);
+ }
+ 
++/* what set the volume lately; asked before this program touches the driver */
++static void SayKept(void)
++{
++    static const char *kWhat[] = { "?", "from the file", "FILE NOT READ, result", "from memory", "volume set", "mute set", "saved, result" };
++    long at = 0, i, from;
++    Kept *k;
++    char l[130];
++    int n, j;
++    if (Gestalt(kKeptSelector, &at) != noErr || !at) { Say("no volume kept in memory"); return; }
++    k = (Kept *)at;
++    if (k->size != sizeof(Kept)) { Say("volume kept by another version"); return; }
++    SayN("ticks now", (long)TickCount());
++    from = k->events > kKeptEvents ? k->events - kKeptEvents : 0;
++    for (i = from; i < k->events; i++) {
++        long what = k->event[i % kKeptEvents].what, v = k->event[i % kKeptEvents].value;
++        n = PutNum(l, Put(l, 0, "  at"), (long)k->event[i % kKeptEvents].ticks);
++        n = Put(l, Put(l, n, "  "), kWhat[what > 0 && what < 7 ? what : 0]);
++        if (what == kEvLoad || what == kEvKept || what == kEvVolume) {
++            n = Put(l, n, " 0x");
++            for (j = 28; j >= 0; j -= 4) l[n++] = "0123456789ABCDEF"[(v >> j) & 15];
++        } else n = PutNum(l, n, v);
++        Emit(l, n);
++    }
++}
++
+ static void Wait(long ticks)
+ {
+     EventRecord e;
+@@ -272,6 +298,7 @@ int main(void)
+     component = FindNextComponent(0, &want);
+     installed = component != 0;
+     Say("---- a new run ----");
++    SayKept();
+     SayN("extension already installed", installed);
+     if (!installed) {
+         err = FSMakeFSSpec(gVRef, gDir, "\piBook Sound", &file);
+diff --git a/common/diag.h b/common/diag.h
+index a24b1cb..60db000 100644
+--- a/common/diag.h
++++ b/common/diag.h
+@@ -6,3 +6,16 @@ typedef struct {
+     long opens;                         /* instances open */
+     unsigned long data, sysStart, sysEnd;   /* the driver's variables, and the system heap's bounds */
+ } Diag;
++
++/* The volume and mute as last set, in the system heap, found through Gestalt: the driver's own variables go
++ * whenever nobody has it open. With the latest events, for SoundCheck to list. */
++#define kKeptSelector 'iBkV'
++#define kKeptEvents 24
++enum { kEvLoad = 1, kEvLoadFailed, kEvKept, kEvVolume, kEvMute, kEvSave };
++typedef struct {
++    unsigned long size;
++    long volume, valid;                 /* valid: 1 = volume and mute are worth having */
++    long mute;
++    long events;                        /* so far; the latest kKeptEvents are below, in a ring */
++    struct { unsigned long ticks; long what, value; } event[kKeptEvents];
++} Kept;
+diff --git a/extension/output.c b/extension/output.c
+index 5e63d4f..fc0c79f 100644
+--- a/extension/output.c
++++ b/extension/output.c
+@@ -17,6 +17,8 @@
+ #include <DriverServices.h>
+ #include <MixedMode.h>
+ #include <ShutDown.h>
++#include <Gestalt.h>
++#include <Events.h>
+ #include "../common/hardware.h"
+ #include "../common/diag.h"
+ 
+@@ -74,15 +76,69 @@ static int IsOurMachine(void)
+ }
+ 
+ /* ---- settings ---- */
++static Kept *gKept = 0;
++
++static void Note(long what, long value)         /* any level */
++{
++    long i;
++    if (!gKept) return;
++    i = gKept->events++ % kKeptEvents;
++    gKept->event[i].ticks = TickCount();
++    gKept->event[i].what = what;
++    gKept->event[i].value = value;
++}
++
++static void FindKept(void)
++{
++    long at = 0;
++    Kept *k;
++    if (gKept) return;
++    if (Gestalt(kKeptSelector, &at) == noErr) {
++        if (at && ((Kept *)at)->size == sizeof(Kept)) gKept = (Kept *)at;
++        return;
++    }
++    k = (Kept *)NewPtrSysClear(sizeof(Kept));
++    if (!k) return;
++    k->size = sizeof(Kept);
++    if (NewGestaltValue(kKeptSelector, (long)k) == noErr) gKept = k;
++    else DisposePtr((Ptr)k);
++}
++
++static void Keep(void)                          /* any level */
++{
++    if (!gKept) return;
++    gKept->volume = gVolume;
++    gKept->mute = gMute;
++    gKept->valid = 1;
++}
++
++/* From the file once after startup, from memory after that: a file that cannot be read just then would
++ * leave the volume at full. */
+ static void LoadSettings(void)
+ {
+-    Handle h = NewHandle(sizeof(Settings));
+-    if (!h) return;
+-    if (GetSoundPreference(kPrefType, (StringPtr)"\piBook Sound", h) == noErr && GetHandleSize(h) >= (Size)sizeof(Settings)) {
+-        gVolume = ((Settings *)*h)->volume;
+-        gMute = ((Settings *)*h)->mute;
++    Handle h;
++    OSErr err = memFullErr;
++    FindKept();
++    if (gKept && gKept->valid) {
++        gVolume = gKept->volume;
++        gMute = (short)gKept->mute;
++        Note(kEvKept, gVolume);
++        return;
+     }
+-    DisposeHandle(h);
++    h = NewHandle(sizeof(Settings));
++    if (h) {
++        err = GetSoundPreference(kPrefType, (StringPtr)"\piBook Sound", h);
++        if (err == noErr && GetHandleSize(h) >= (Size)sizeof(Settings)) {
++            gVolume = ((Settings *)*h)->volume;
++            gMute = ((Settings *)*h)->mute;
++            Keep();
++            Note(kEvLoad, gVolume);
++            DisposeHandle(h);
++            return;
++        }
++        DisposeHandle(h);
++    }
++    Note(kEvLoadFailed, err);
+ }
+ 
+ /* Allocates and writes a file: only from calls that can never come at interrupt time (the last close and
+@@ -96,7 +152,7 @@ static void SaveSettings(void)
+     if (!h) return;
+     ((Settings *)*h)->volume = gVolume;
+     ((Settings *)*h)->mute = gMute;
+-    (void)SetSoundPreference(kPrefType, (StringPtr)"\piBook Sound", h);
++    Note(kEvSave, SetSoundPreference(kPrefType, (StringPtr)"\piBook Sound", h));
+     DisposeHandle(h);
+ }
+ 
+@@ -325,9 +381,9 @@ static ComponentResult SetInfo(SoundSource source, OSType selector, void *p)
+     case siNumberChannels:  return (long)p == 2 ? noErr : notEnoughHardwareErr;
+     case siSampleRate:      return (UInt32)p == kRate44100 ? noErr : siInvalidSampleRate;
+     case siSpeakerVolume:
+-    case siHardwareVolume:  gVolume = (long)p; gDirty = 1; return noErr;
++    case siHardwareVolume:  gVolume = (long)p; gDirty = 1; Keep(); Note(kEvVolume, gVolume); return noErr;
+     case siSpeakerMute:
+-    case siHardwareMute:    gMute = (short)(long)p; gDirty = 1; return noErr;
++    case siHardwareMute:    gMute = (short)(long)p; gDirty = 1; Keep(); Note(kEvMute, gMute); return noErr;
+     default:
+         return gMixer ? SoundComponentSetInfo(gMixer, source, selector, p) : siUnknownInfoType;
+     }
+-- 
+2.98.0
+
