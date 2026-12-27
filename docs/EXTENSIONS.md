@@ -24,3 +24,14 @@ In the ROM only to test it quickly; like the rest, it has to leave. It changes o
 ROM (unchanged from the Unsupported G4s disc; its PEF is dated 2003-04-03; no source found). Two ways, the user is fine with
 either: an extension that carries the changed driver, if Open Transport prefers it over the ROM's (to find out), or one that
 changes the word in memory. The wake with an Ethernet cable plugged in is not tested.
+
+## Decided by the user, 2026-12-27
+
+- The ROM goes back to exactly the one that the installation brings (Unsupported G4s disc, sha256 135ec17e...), not just close to it. So
+  every row marked "or stays" above needs a home outside the ROM.
+- Files that already exist keep their names: "AirPort Extreme Driver", "USB Bluetooth Support", "iBook Sound", the Trackpad Driver, and
+  Apple's CPU plugin file in Extensions:Multiprocessing.
+- Names of NEW extensions are decided together with the user, before they are built. Needed: sleep, video, Ethernet. Proposed so far,
+  not decided: "Sleep Assistant" for sleep and "ATI Video" for video (generic names, not "iBook"; a friend's extension is also called
+  "Sleep Assistant"). Nothing proposed for Ethernet.
+
