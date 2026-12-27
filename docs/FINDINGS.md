@@ -53,3 +53,5 @@ cscSetSync and cscSetPowerState. It now turns the light off for either and resto
 Not excluded: the timer never expires (`CheckDimTimer` 0x8898). `dimcheck/` reads its state: globals at *(0xD18);
 0x188 last display activity, 0x190 timeout (units of 900 ticks), 0x538 "software still running", 0x194 dimming
 disabled, 0x129 bit 2 asleep.
+
+Built as test file sleep-dim-test-1 (ROM with the new ndrv, and DimCheck): not run on the iBook yet.
