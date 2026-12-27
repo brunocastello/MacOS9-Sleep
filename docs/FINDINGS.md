@@ -228,3 +228,11 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    PowerBook5,4 (same CPU, Radeon 9700) sleeps and wakes under OS 9 with MacOS9-Sleep-Assistant 1.1, a patched ROM and a
    patched CPU plugin; there ATI's own driver restarts the chip once its PCI settings are back.
 4. Only then a first sleep test, with the plugin in. Until then: lid open, no Sleep.
+
+## Battery test and the second lost answer (2026-12-27)
+
+Two sleeps on battery: everything came back but the gamepad, after the second one. The BTCheck log taken then names it: last command
+sent 0x0C19 (Read_Scan_Enable), its answer never came, no command credit left, and 18 calls of the gamepad all ended with 0x10.
+The driver asks that question every 5 s while the last device to connect is away; only the log uses it. `sleep-bt-2` held it back
+until 1.5 s after the wake, and that was not enough. Now it is not asked again once answered, and a command without an answer for 3 s
+is given up at any time (`BT_CommandWatch`). Why the answer is lost that late is not known. In `sleep-bt-3`, not tested yet.
