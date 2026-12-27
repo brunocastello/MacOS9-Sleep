@@ -19,7 +19,7 @@
 #include <Sound.h>
 #include "../video/sleeptest.h"
 
-static char gText[16000];
+static char gText[48000];
 static long gUsed = 0;
 static void Put(const char *s) { while (*s && gUsed < (long)sizeof(gText)) gText[gUsed++] = *s++; }
 static void Bytes(const void *from, long n)     /* text, with anything else as dots */
