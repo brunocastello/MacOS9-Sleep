@@ -57,3 +57,8 @@ If anything is not as expected nothing is changed, and the Mac refuses to sleep 
 - On the ROM used until now the extension finds the words changed already and does nothing (state 5).
 - Tested in QEMU (mac99, on a copy of the user's disk) with that ROM: starts, stays resident, 27 words, property changed, its sleep routine is
   called and returns. Not testable there: the hold, our screen driver, a real sleep.
+
+**Step 1 PASSED on the iBook (1.0d1, 2026-12-27):** state ready, hold 1 -> 0, a real sleep and wake, everything back. Only the way back took 22.1 s
+instead of 19.4: the Ethernet word had been changed in a copy that nobody uses. The photos show the running driver in the system
+heap (0x1DD4A0) still waiting 200 times; it is there before extensions load. 1.0d2 changes every copy in the system heap.
+

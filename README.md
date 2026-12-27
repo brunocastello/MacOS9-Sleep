@@ -9,3 +9,5 @@ start with `docs/FINDINGS.md`. Written with the help of AI (Claude).
 - `lighttest/` checks that the Radeon controls the panel's light.
 
 No Apple file is included here.
+
+What to install, and why the CPU plugin is needed: [docs/INSTALL.md](docs/INSTALL.md).
