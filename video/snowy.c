@@ -297,9 +297,11 @@ static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *no
  * memory: tried again at each Control call. */
 static void Enlist(void)
 {
+    UInt32 globals;
     if (g.enlisted) return;
+    globals = *(volatile UInt32 *)0xD18;
     g.handlerError = 1;
-    if (*(volatile UInt32 *)0xD18 == 0) return;
+    if (globals < 0x3000 || globals >= 0x80000000 || (globals & 3)) return;
     g.handlerError = AddDevicePowerHandler(&g.node, Power, 0, "display");
     g.enlisted = g.handlerError == noErr;
 }
