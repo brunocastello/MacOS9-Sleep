@@ -11,6 +11,7 @@
 #include <Dialogs.h>
 #include <Events.h>
 #include <Devices.h>
+#include <Video.h>
 #include <Files.h>
 #include <Folders.h>
 #include <Resources.h>
@@ -48,6 +49,22 @@ static void Mode(const char *what, const ScreenMode *m)
     Item("  resolution", m->id);
     Item("  picture at", m->base);
 }
+/* The middle of the gamma table in use: 91 (hex) is Monitor Support's, 9E "Mac Standard Gamma", 80 none */
+static void Gamma(const char *what, long ref)
+{
+    CntrlParam pb;
+    VDGammaRecord record;
+    const GammaTbl *t;
+    long i;
+    for (i = 0; i < (long)sizeof(pb); i++) ((char *)&pb)[i] = 0;
+    record.csGTable = 0;
+    pb.ioCRefNum = (short)ref;
+    pb.csCode = cscGetGamma;
+    *(VDGammaRecord **)pb.csParam = &record;
+    if (PBStatusSync((ParmBlkPtr)&pb) != noErr || !record.csGTable) { Put(what); Put(" not known\r"); return; }
+    t = (const GammaTbl *)record.csGTable;
+    if (t->gDataWidth == 8 && t->gDataCnt == 256) Item(what, ((const UInt8 *)t->gFormulaData)[t->gFormulaSize + 128]);
+}
 static void Extension(void)
 {
     long value;
@@ -66,7 +83,7 @@ static void Extension(void)
     Mode("  before", &s->before);
     Mode("  after", &s->after);
     Item("  picture moved", (UInt32)s->moved);
-    Item("  gamma handed over", (UInt32)s->gamma);
+    Item("  drivers with our gamma", (UInt32)s->gamma);
     Item("  hold before", s->holdBefore);
     Item("  hold after", s->holdAfter);
     Item("  light driver", (UInt32)s->light);
@@ -79,6 +96,8 @@ static void Extension(void)
     Item("    our driver: error", (UInt32)s->secondError);
     Mode("    before", &s->secondBefore);
     Mode("    after", &s->secondAfter);
+    Gamma("  gamma now, first driver", s->ref);
+    if (s->second == 3) Gamma("  gamma now, second driver", s->secondRef);
 }
 static void Screens(void)
 {

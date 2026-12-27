@@ -38,7 +38,7 @@ index 534c5d9..56d9fc2 100644
  - system, alert, video and program sound through the speakers
  - volume, mute and balance
 diff --git a/check/check.c b/check/check.c
-index 27d4de8..fdda8b2 100644
+index 27d4de8..ab03af5 100644
 --- a/check/check.c
 +++ b/check/check.c
 @@ -1,6 +1,6 @@
@@ -65,7 +65,7 @@ index 27d4de8..fdda8b2 100644
 +/* what set the volume lately; asked before this program touches the driver */
 +static void SayKept(void)
 +{
-+    static const char *kWhat[] = { "?", "from the file", "FILE NOT READ, result", "from memory", "volume set", "mute set", "saved, result" };
++    static const char *kWhat[] = { "?", "from the file", "FILE NOT READ, result", "from memory", "volume set", "mute set", "saved, result", "going to sleep, users", "awake, codec writes that failed" };
 +    long at = 0, i, from;
 +    Kept *k;
 +    char l[130];
@@ -78,7 +78,7 @@ index 27d4de8..fdda8b2 100644
 +    for (i = from; i < k->events; i++) {
 +        long what = k->event[i % kKeptEvents].what, v = k->event[i % kKeptEvents].value;
 +        n = PutNum(l, Put(l, 0, "  at"), (long)k->event[i % kKeptEvents].ticks);
-+        n = Put(l, Put(l, n, "  "), kWhat[what > 0 && what < 7 ? what : 0]);
++        n = Put(l, Put(l, n, "  "), kWhat[what > 0 && what < 9 ? what : 0]);
 +        if (what == kEvLoad || what == kEvKept || what == kEvVolume) {
 +            n = Put(l, n, " 0x");
 +            for (j = 28; j >= 0; j -= 4) l[n++] = "0123456789ABCDEF"[(v >> j) & 15];
@@ -105,7 +105,7 @@ index 27d4de8..fdda8b2 100644
          if (resFile != -1) {
              Say("register the component");
 diff --git a/common/diag.h b/common/diag.h
-index a24b1cb..60db000 100644
+index a24b1cb..ba0e9bd 100644
 --- a/common/diag.h
 +++ b/common/diag.h
 @@ -6,3 +6,16 @@ typedef struct {
@@ -117,7 +117,7 @@ index a24b1cb..60db000 100644
 + * whenever nobody has it open. With the latest events, for SoundCheck to list. */
 +#define kKeptSelector 'iBkV'
 +#define kKeptEvents 24
-+enum { kEvLoad = 1, kEvLoadFailed, kEvKept, kEvVolume, kEvMute, kEvSave };
++enum { kEvLoad = 1, kEvLoadFailed, kEvKept, kEvVolume, kEvMute, kEvSave, kEvSleep, kEvWake };
 +typedef struct {
 +    unsigned long size;
 +    long volume, valid;                 /* valid: 1 = volume and mute are worth having */
@@ -126,7 +126,7 @@ index a24b1cb..60db000 100644
 +    struct { unsigned long ticks; long what, value; } event[kKeptEvents];
 +} Kept;
 diff --git a/extension/output.c b/extension/output.c
-index 5e63d4f..d84ca8e 100644
+index 5e63d4f..399fd70 100644
 --- a/extension/output.c
 +++ b/extension/output.c
 @@ -1,4 +1,4 @@
@@ -135,16 +135,17 @@ index 5e63d4f..d84ca8e 100644
   *
   * A Component Manager file (type 'thng') for the Extensions folder. It holds one 'sdev' component in
   * PowerPC code. The Sound Manager does the mixing with Apple's mixer; this plays the result through the
-@@ -17,6 +17,8 @@
+@@ -17,6 +17,9 @@
  #include <DriverServices.h>
  #include <MixedMode.h>
  #include <ShutDown.h>
++#include <Power.h>
 +#include <Gestalt.h>
 +#include <Events.h>
  #include "../common/hardware.h"
  #include "../common/diag.h"
  
-@@ -25,7 +27,8 @@
+@@ -25,7 +28,8 @@
  #define kBlocks      4
  #define kAllocSize   ((kBlocks + 1) * 4096L)    /* the blocks, then the DMA commands */
  #define kRate44100   0xAC440000UL
@@ -154,7 +155,7 @@ index 5e63d4f..d84ca8e 100644
  #define kPrefType    'iBkS'
  
  typedef struct { UInt16 reqCount, command; UInt32 address, dependent; UInt16 resCount, status; } Dbdma;
-@@ -48,7 +51,8 @@ static TMTask gTimer;
+@@ -48,7 +52,8 @@ static TMTask gTimer;
  static TimerUPP gTimerUPP = 0;
  static UInt8 gOldHp, gOldAmp;
  static int gPlugged = -1;
@@ -164,7 +165,7 @@ index 5e63d4f..d84ca8e 100644
  static short gMute = 0;
  static int gDirty = 0;                          /* volume or mute changed and not yet saved */
  static int gSeen = -1, gSeenFor = 0;            /* the jack as last read, and for how many ticks */
-@@ -58,6 +62,9 @@ static long gBlocks = 0, gWithSound = 0, gSwitches = 0;
+@@ -58,6 +63,9 @@ static long gBlocks = 0, gWithSound = 0, gSwitches = 0;
  /* ---- is this the machine? ---- */
  static int IsOurMachine(void)
  {
@@ -174,7 +175,7 @@ index 5e63d4f..d84ca8e 100644
      RegEntryIter cookie;
      RegEntryID entry;
      Boolean done = false;
-@@ -71,18 +78,79 @@ static int IsOurMachine(void)
+@@ -71,18 +79,78 @@ static int IsOurMachine(void)
          found = layout == 80;
      (void)RegistryEntryIterateDispose(&cookie);
      return found;
@@ -219,8 +220,7 @@ index 5e63d4f..d84ca8e 100644
 +}
 +
 +/* From the file once, while the Mac starts, from memory after that. It used to be read when something first
-+ * played; if that was at a wake from sleep and the file could not be read just then, the sound came at full
-+ * volume until the next open. While it is not known: a low volume, never saved, and every open tries again. */
++ * played, and full volume was used if that failed. While it is not known: a low volume, never saved, and every open tries again. */
 +/* The preference keeps the extension's old name, so that nobody's volume is lost. */
  static void LoadSettings(void)
  {
@@ -276,7 +276,55 @@ index 5e63d4f..d84ca8e 100644
      DisposeHandle(h);
  }
  
-@@ -218,6 +286,9 @@ static int StartHardware(void)
+@@ -192,9 +260,47 @@ static pascal void OnShutDown(short stage)
+ }
+ static RoutineDescriptor gShutDownRD = BUILD_ROUTINE_DESCRIPTOR(uppShutDwnProcInfo, OnShutDown);
+ 
++/* The Sound Manager may keep the device open through a sleep. The codec loses its registers there and the DMA goes on
++ * afterwards, so the sound came back loud until the last user had left and the codec was set up anew. */
++static int gCodecLost = 0, gSleepInstalled = 0;
++static void RenewCodec(void)
++{
++#ifdef SOUND_EMULATOR
++    long failed = 0;
++#else
++    long failed = SetUpCodec();
++    if (failed) failed = SetUpCodec();
++#endif
++    gCodecLost = failed != 0;
++    gPlugged = -1;                              /* the timer sets the speaker and headphone lines again */
++    Note(kEvWake, failed);
++}
++static pascal long OnSleep(long message, SleepQRecPtr record)
++{
++    (void)record;
++    if ((short)message == sleepDemand) Note(kEvSleep, gOpenCount);
++    if ((short)message == sleepWakeUp) RenewCodec();
++    return 0;
++}
++static RoutineDescriptor gSleepRD = BUILD_ROUTINE_DESCRIPTOR(uppSleepQProcInfo, OnSleep);
++static SleepQRec gSleepQueue;
++static void WatchSleep(int on)
++{
++    if (on == gSleepInstalled) return;
++    gSleepInstalled = on;
++    if (!on) { SleepQRemove(&gSleepQueue); return; }
++    gSleepQueue.sleepQLink = 0;
++    gSleepQueue.sleepQType = slpQType;
++    gSleepQueue.sleepQProc = (SleepQUPP)&gSleepRD;
++    gSleepQueue.sleepQFlags = 0;
++    SleepQInstall(&gSleepQueue);
++}
++
+ static void StopHardware(void)
+ {
+     long n;
++    WatchSleep(0);
++    gCodecLost = 0;
+     if (gShutdownInstalled) { ShutDwnRemove((ShutDwnUPP)&gShutDownRD); gShutdownInstalled = 0; }
+     if (gTimerUPP) {
+         RmvTime((QElemPtr)&gTimer);
+@@ -218,6 +324,9 @@ static int StartHardware(void)
      long n;
      int i;
  
@@ -286,7 +334,15 @@ index 5e63d4f..d84ca8e 100644
      gBuffer = (UInt8 *)MemAllocatePhysicallyContiguous(kAllocSize, true);
      if (!gBuffer) return 0;
      gPrep.options = kIOLogicalRanges | kIOIsOutput;
-@@ -325,9 +396,9 @@ static ComponentResult SetInfo(SoundSource source, OSType selector, void *p)
+@@ -268,6 +377,7 @@ static int StartHardware(void)
+     PrimeTime((QElemPtr)&gTimer, 5);
+     ShutDwnInstall((ShutDwnUPP)&gShutDownRD, sdOnUnmount);
+     gShutdownInstalled = 1;
++    WatchSleep(1);
+     return 1;
+ }
+ 
+@@ -325,9 +435,9 @@ static ComponentResult SetInfo(SoundSource source, OSType selector, void *p)
      case siNumberChannels:  return (long)p == 2 ? noErr : notEnoughHardwareErr;
      case siSampleRate:      return (UInt32)p == kRate44100 ? noErr : siInvalidSampleRate;
      case siSpeakerVolume:
@@ -298,17 +354,24 @@ index 5e63d4f..d84ca8e 100644
      default:
          return gMixer ? SoundComponentSetInfo(gMixer, source, selector, p) : siUnknownInfoType;
      }
-@@ -359,9 +430,11 @@ static pascal ComponentResult Dispatch(ComponentParameters *cp, Handle storage)
+@@ -359,9 +469,18 @@ static pascal ComponentResult Dispatch(ComponentParameters *cp, Handle storage)
  
      switch (what) {
      case kComponentRegisterSelect:              /* 0 = register me */
 -        return IsOurMachine() ? 0 : 1;
 +        if (!IsOurMachine()) return 1;
 +        LoadSettings();
++#ifdef SOUND_EMULATOR                           /* that the notice gets through, both ways */
++        WatchSleep(1);
++        (void)CallUniversalProc((UniversalProcPtr)gSleepQueue.sleepQProc, uppSleepQProcInfo, (long)sleepDemand, &gSleepQueue);
++        (void)CallUniversalProc((UniversalProcPtr)gSleepQueue.sleepQProc, uppSleepQProcInfo, (long)sleepWakeUp, &gSleepQueue);
++        WatchSleep(0);
++#endif
 +        return 0;
      case kComponentOpenSelect:
 -        if (gOpenCount++ == 0) LoadSettings();
 +        if (gOpenCount++ == 0 || !gKnown) LoadSettings();
++        if (gCodecLost) RenewCodec();
          return noErr;
      case kComponentCloseSelect:
          if (gOpenCount > 0) gOpenCount--;
