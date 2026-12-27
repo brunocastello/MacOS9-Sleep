@@ -18,6 +18,9 @@
 #include <Devices.h>
 #include <Sound.h>
 #include <CursorDevices.h>
+#include <DriverServices.h>
+#include <Power.h>
+#include <Processes.h>
 #include "../video/sleeptest.h"
 #include "tp_shared.h"         /* from MacOS9-Trackpad, MIT */
 
@@ -235,6 +238,155 @@ static void Sample(void)
     Item("  cursor state", *(volatile UInt16 *)0x8D0);
 }
 
+/* ---- how long the way back takes ----
+ * Each power handler is timed, but for the USB and display ones: the driver tells its own handlers by their address.
+ * What they take is the gap between the others. They go back in place before this program ends. */
+typedef OSStatus (*PowerProc)(UInt32 message, void *param, UInt32 refCon, RegEntryID *node);
+#define kTimed 24
+static struct { UInt32 entry; PowerProc original; AbsoluteTime from, to; short woke; } gTimed[kTimed];
+static int gTimedCount;
+static AbsoluteTime gFirst;
+static volatile short gWoke;
+
+static UInt32 Since(AbsoluteTime from, AbsoluteTime to)         /* ms */
+{
+    Duration d = AbsoluteDeltaToDuration(to, from);
+    return d < 0 ? (UInt32)-d / 1000 : (UInt32)d;
+}
+static void Number(const char *what, UInt32 v)
+{
+    char s[12];
+    int i = 11;
+    s[i] = 0;
+    do s[--i] = (char)('0' + v % 10); while ((v /= 10) != 0);
+    Put(what); Put(" "); Put(s + i);
+}
+static OSStatus Timed(UInt32 message, void *param, UInt32 refCon, RegEntryID *node)
+{
+    OSStatus err;
+    int i;
+    for (i = 0; i < gTimedCount && gTimed[i].entry != (UInt32)node - 0x14; i++) {}
+    if (i == gTimedCount) return kPowerMgtMessageNotHandled;
+    if (message == kSleepWakeUp) {
+        gTimed[i].from = UpTime();
+        if (!gWoke) { gFirst = gTimed[i].from; gWoke = 1; }
+    }
+    err = gTimed[i].original(message, param, refCon, node);
+    if (message == kSleepWakeUp) { gTimed[i].to = UpTime(); gTimed[i].woke = 1; }
+    return err;
+}
+static UInt32 FirstHandler(void)
+{
+    UInt32 g = Low4(0xD18);
+    return Good(g) ? Low4(g + 0x308) : 0;
+}
+static void TimeThem(void)
+{
+    UInt32 e, proc;
+    int n;
+    for (e = FirstHandler(), n = 0; Good(e) && n < 64 && gTimedCount < kTimed; e = Low4(e), n++) {
+        const char *type = (const char *)(e + 0x28);
+        proc = Low4(e + 4);
+        if ((type[0] == 'u' && type[1] == 's' && type[2] == 'b' && !type[3]) || (type[0] == 'd' && type[1] == 'i' && type[2] == 's')) continue;
+        if (!Good(proc) || (proc & 3) || (Low4(proc) & 3) || (!Good(Low4(proc)) && Low4(proc) < 0xFFC00000)) continue;
+        gTimed[gTimedCount].entry = e;
+        gTimed[gTimedCount].original = (PowerProc)proc;
+        gTimed[gTimedCount].woke = 0;
+        gTimedCount++;
+        Low4(e + 4) = (UInt32)Timed;
+    }
+}
+static void LeaveThem(void)
+{
+    UInt32 e;
+    int i, n;
+    for (e = FirstHandler(), n = 0; Good(e) && n < 64; e = Low4(e), n++)
+        for (i = 0; i < gTimedCount; i++)
+            if (gTimed[i].entry == e && Low4(e + 4) == (UInt32)Timed) Low4(e + 4) = (UInt32)gTimed[i].original;
+}
+
+/* A read that no cache of the Mac's answers. */
+static short gDiskFile;
+static UInt32 DiskRead(OSErr *err)
+{
+    static char block[512];
+    static long at = 0x40000;
+    ParamBlockRec pb;
+    AbsoluteTime from;
+    if (!gDiskFile) {
+        short vol;
+        long dir;
+        FSSpec spec;
+        *err = FindFolder(kOnSystemDisk, kSystemFolderType, kDontCreateFolder, &vol, &dir);
+        if (*err == noErr) *err = FSMakeFSSpec(vol, dir, "\pMac OS ROM", &spec);
+        if (*err == noErr) *err = FSpOpenDF(&spec, fsRdPerm, &gDiskFile);
+        if (*err != noErr) { gDiskFile = 0; return 0; }
+    }
+    at += 0x50000;
+    pb.ioParam.ioCompletion = NULL;
+    pb.ioParam.ioRefNum = gDiskFile;
+    pb.ioParam.ioBuffer = block;
+    pb.ioParam.ioReqCount = sizeof(block);
+    pb.ioParam.ioPosMode = fsFromStart | 0x20;
+    pb.ioParam.ioPosOffset = at;
+    from = UpTime();
+    *err = PBReadSync(&pb);
+    return Since(from, UpTime());
+}
+
+/* The time each program had, in ticks. */
+static void Programs(void)
+{
+    ProcessSerialNumber psn = { 0, kNoProcess };
+    ProcessInfoRec info;
+    Str63 name;
+    while (GetNextProcess(&psn) == noErr) {
+        name[0] = 0;
+        info.processInfoLength = sizeof(info);
+        info.processName = name;
+        info.processAppSpec = NULL;
+        if (GetProcessInformation(&psn, &info) != noErr) continue;
+        Put("  "); Bytes(name + 1, name[0]); Number(":", info.processActiveTime); Put("\r");
+    }
+}
+
+#define kGaps 60
+static void Comeback(void)
+{
+    static struct { UInt32 at, length; } gap[kGaps];
+    AbsoluteTime last = UpTime(), now;
+    UInt32 loop = Since(gFirst, last), read, readAt, later;
+    OSErr err, err2;
+    EventRecord e;
+    int gaps = 0, i;
+    readAt = loop;
+    Put("programs' time at the first turn, ticks\r");
+    Programs();
+    last = UpTime();
+    read = DiskRead(&err);
+    last = UpTime();
+    do {
+        (void)WaitNextEvent(updateMask, &e, 1, NULL);
+        now = UpTime();
+        if (Since(last, now) > 100 && gaps < kGaps) { gap[gaps].at = Since(gFirst, last); gap[gaps++].length = Since(last, now); }
+        last = now;
+    } while (Since(gFirst, now) < loop + 12000);
+    later = DiskRead(&err2);
+    Put("programs' time 12 s later\r");
+    Programs();
+    Put("the way back, ms from the first power handler\r");
+    for (i = 0; i < gTimedCount; i++) {
+        Put("  "); Bytes((const char *)gTimed[i].entry + 0x28, 13);
+        if (gTimed[i].woke) { Number(" at", Since(gFirst, gTimed[i].from)); Number(" for", Since(gTimed[i].from, gTimed[i].to)); }
+        else Put(" not called");
+        Put("\r");
+    }
+    Number("  this program's first turn at", loop); Put("\r");
+    Number("  disk read at", readAt); Number(" took", read); Number(" error", (UInt32)-(long)err); Put("\r");
+    Number("  disk read later took", later); Number(" error", (UInt32)-(long)err2); Put("\r");
+    for (i = 0; i < gaps; i++) { Number("  no turn at", gap[i].at); Number(" for", gap[i].length); Put("\r"); }
+}
+
 static Boolean Run(void)
 {
     UInt32 sleeps, still;
@@ -248,10 +400,19 @@ static Boolean Run(void)
     Records();
     (void)Save();
     sleeps = gReport.sleeps;
+    {
+        OSErr err;
+        UInt32 t = DiskRead(&err);
+        Number("disk read awake took", t); Number(" error", (UInt32)-(long)err); Put("\r");
+    }
+    TimeThem();
     Say("\pReady. Leave this open and choose Special > Sleep.", "\pA key ends it.");
-    do {
-        if (Stop(60)) { Put("\rended by a key\r"); return Save(); }
-    } while (Call(false, kSleepReportCode, &gReport) != noErr || gReport.sleeps == sleeps || gReport.wakes != gReport.sleeps);
+    while (!gWoke)
+        if (Stop(1)) { LeaveThem(); Put("\rended by a key\r"); return Save(); }
+    Comeback();
+    LeaveThem();
+    (void)Call(false, kSleepReportCode, &gReport);
+    if (gReport.sleeps == sleeps) Put("the driver did not see a sleep\r");
     Say("\pAwake. Keep moving the cursor for 12 seconds.", "\pTwo beeps when it is over.");
     Put("\rafter\r");
     for (i = 0; i < 12; i++) {
@@ -265,6 +426,7 @@ static Boolean Run(void)
     Item("seconds in which the finger moved the cursor", (UInt32)moved);
     Records();
     (void)Look();
+    if (gDiskFile) (void)FSClose(gDiskFile);
     Beeps(2);
     return Save();
 }
