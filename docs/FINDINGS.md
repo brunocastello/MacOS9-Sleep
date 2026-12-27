@@ -133,6 +133,12 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    and stopped for good if one was lost. 3ac65dd starts it again at wake and when a Control call finds it stopped.
    WakeTest before it: our handler stands in front of the system's two (both one routine, in RAM).
    Delivered in sleep-real-2: that ROM and SleepLog, which stays open over the sleep and samples timer and cursor.
+   **Sleep Log, 2026-12-27: the frame timer was not the cause.** It ran before and after; the mouse position in low memory
+   did not change in 20 samples. The Radeon and both NEC controllers lost their power and were set up again: a real sleep.
+   Likely cause: the user's own Trackpad Driver (MacOS9-Trackpad) keeps the sensors' resting level from startup; the pad
+   measures it again after a sleep, which reads as several fingers that never lift, so the pointer holds still while the
+   button (another byte) works. A simulation with its motion.h gives just that (2000 of 2000), and none with the level
+   taken again. Fix, untested on hardware: `docs/trackpad-wake.patch`, for that public repository, only with the user's OK.
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
    - Reviewed against Linux and mini-9. Test only: a chip that still runs is put on the PCI clock before its PLLs stop
