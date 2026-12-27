@@ -62,6 +62,11 @@ static struct {
     volatile long frames;
     Boolean gray;
     Boolean dark;                           /* the Power Manager has the display asleep */
+    UInt32 chain, revived, offAtWake;       /* of the timer */
+    AbsoluteTime lastTick;
+    volatile Boolean timerSet;
+    Boolean wantInterrupts;                 /* before the sleep */
+    OSStatus timerError;
     /* a sleep of the whole Mac */
     RegEntryID card;                        /* the display node's parent: the PCI function */
     volatile Boolean asleep;                /* the card may be without power: nothing may touch it */
@@ -207,16 +212,36 @@ static OSStatus Tick(void *p1, void *p2);
 static void Schedule(void)
 {
     AbsoluteTime when = AddDurationToAbsolute(kFrameMs * durationMillisecond, UpTime());
-    (void)SetInterruptTimer(&when, Tick, 0, &g.timer);
+    g.timerError = SetInterruptTimer(&when, Tick, (void *)g.chain, &g.timer);
+    g.timerSet = g.timerError == noErr;
 }
 static OSStatus Tick(void *p1, void *p2)
 {
-    (void)p1; (void)p2;
-    if (!g.running) return noErr;
+    (void)p2;
+    if (!g.running || (UInt32)p1 != g.chain) return noErr;
+    g.timerSet = false;
     g.frames++;
+    g.lastTick = UpTime();
     if (g.interrupts && g.vbl && !g.asleep) (void)VSLDoInterruptService(g.vbl);
     Schedule();
     return noErr;
+}
+/* Each tick sets the next, so one that is lost, or set by a clock that has changed since, stops the cursor for good
+ * (first real sleep, 2026-12-27). A new chain; what is left of the old one knows by its number that it is over. */
+static void Restart(void)
+{
+    AbsoluteTime left;
+    g.chain++;
+    if (g.timerSet) (void)CancelTimer(g.timer, &left);
+    g.lastTick = UpTime();
+    Schedule();
+}
+static UInt64 Whole(AbsoluteTime t) { return ((UInt64)t.hi << 32) | t.lo; }
+static void KeepTicking(void)
+{
+    if (Whole(UpTime()) - Whole(g.lastTick) < Whole(DurationToAbsolute(300 * durationMillisecond))) return;
+    g.revived++;
+    Restart();
 }
 
 /* ---- finding the card: the addresses are in the display node's parent ---- */
@@ -358,7 +383,7 @@ static OSStatus OpenVideo(void)
     MakeLinear();
     if (VSLNewInterruptService(&g.node, kVBLInterruptServiceType, &g.vbl) != noErr) g.vbl = 0;
     g.running = g.interrupts = true;
-    Schedule();
+    Restart();
     Enlist();
     return noErr;
 }
@@ -595,6 +620,7 @@ static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *no
     case kSleepRequest:                     /* everyone is asked before anyone sleeps */
         Adopt();
         for (i = 0; i < gBehindCount; i++) gBehind[i].slept = false;
+        g.wantInterrupts = g.interrupts;
         MakeRoom();
         UsbWakePrepare(true, NULL);
         return original ? original(message, param, refCon, node) : noErr;
@@ -607,8 +633,13 @@ static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *no
         return err;
     case kSleepWakeUp:
         for (i = 0; i < gBehindCount; i++) gBehind[i].slept = false;
-        (void)WakeUp(false);
-        return original ? original(message, param, refCon, node) : noErr;
+        if (WakeUp(false)) {
+            if (g.wantInterrupts && !g.interrupts) { g.offAtWake++; g.interrupts = true; }
+            Restart();
+        }
+        err = original ? original(message, param, refCon, node) : noErr;
+        if (!g.asleep) KeepTicking();
+        return err;
     case kSleepRevoke:
         return original ? original(message, param, refCon, node) : noErr;
     default:
@@ -625,6 +656,8 @@ static OSStatus WhileAsleep(short code, const void *p)
         g.lightWaits = true;
     } else if (code == cscSetPowerState && p) {
         g.dark = ((const VDPowerStateRec *)p)->powerState != kAVPowerOn;
+    } else if (code == cscSetInterrupt && p) {
+        g.interrupts = !((const VDFlagRecord *)p)->csMode;
     } else if (code == cscSetMode || code == cscSwitchMode) {
         return controlErr;
     }
@@ -656,6 +689,11 @@ static OSStatus Report(SleepReport *r)
     r->sleeps = g.sleeps;
     r->wakes = g.wakes;
     r->lost = g.lost;
+    r->frames = g.frames;
+    r->interrupts = g.interrupts;
+    r->timerError = (UInt32)g.timerError;
+    r->revived = g.revived;
+    r->offAtWake = g.offAtWake;
     UsbWakePrepare(false, &r->usb);
     r->behind = gBehindCount;
     for (i = 0; i < kMaxHandlers; i++) {
@@ -674,7 +712,7 @@ static OSStatus DoControl(short code, void *p)
 {
     Note(code, p);
     if (g.asleep) return WhileAsleep(code, p);
-    if (g.running) Enlist();
+    if (g.running) { Enlist(); KeepTicking(); }
     switch (code) {
     case kSleepCycleCode:
         return Cycle(p);
