@@ -17,3 +17,9 @@ nothing below marked "to find out" has been tried. Starts only once sleep is sta
 
 Order: 1 sleep extension with the video still in the ROM; 2 video extension; 3 the original ROM again.
 The two talk through private Control calls: the card must not be touched while it has no power.
+
+## Ethernet wait (`tools/patch_gmac.py`, added 2026-12-27)
+
+In the ROM only to test it quickly; like the rest, it has to leave. It changes one word of `gmac_lanLib`, Apple's driver, so the
+extension must patch the user's own copy at run time, not carry the driver. How and when to reach that copy is not worked out.
+The wake with a cable plugged in is not tested: the user has none at hand. Say so in any release.
