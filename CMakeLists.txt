@@ -27,7 +27,7 @@ target_link_libraries(WakeTest NameRegistryLib)
 # the driver as an ndrv: no runtime library, linked as classicvirtio does (video/ndrv.lds, MIT)
 # radeonwake.c is GPL-2.0, so the built driver is too
 add_library(snowy SHARED video/snowy.c video/radeonwake.c video/usbwake.c)
-target_compile_options(snowy PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns)
+target_compile_options(snowy PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns --param=min-pagesize=0)
 set_target_properties(snowy PROPERTIES
     LINK_FLAGS "-T ${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.lds -Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.exp -Wl,--gc-sections -Wl,--gc-keep-exported")
 target_link_libraries(snowy DriverServicesLib NameRegistryLib VideoServicesLib PCILib)

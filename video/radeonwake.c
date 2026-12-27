@@ -390,6 +390,25 @@ static void PanelClock(void)
     PLLBits(pllSS_TST_CNTL, 0, 0x00400000);
 }
 
+/* Not in Linux: for a chip that still runs (the test). After a loss of power its clocks come from the PCI bus; a running
+ * one must be put there before its PLLs stop, or its registers stop answering and the Mac hangs. */
+static void ClocksFromPCI(void)
+{
+    OUTREG(CRTC_GEN_CNTL, INREG(CRTC_GEN_CNTL) | CRTC_GEN_CNTL__CRTC_DISP_REQ_EN_B);
+    OUTREG(CRTC2_GEN_CNTL, INREG(CRTC2_GEN_CNTL) | CRTC2_GEN_CNTL__CRTC2_DISP_REQ_EN_B);
+    Ms(30);
+    PLLBits(pllVCLK_ECP_CNTL, 3, 0);
+    PLLBits(pllPIXCLKS_CNTL, 3, 0);
+    OUTREG(MEM_REFRESH_CNTL, INREG(MEM_REFRESH_CNTL) | MEM_REFRESH_CNTL__MEM_REFRESH_DIS);
+    Ms(1);
+    PLLBits(pllMCLK_CNTL, 0xFFFF, 0);
+    (void)INPLL(pllMCLK_CNTL);
+    Ms(10);
+    PLLBits(pllSCLK_CNTL, SCLK_CNTL__SCLK_SRC_SEL_MASK, 0);
+    (void)INPLL(pllSCLK_CNTL);
+    Ms(10);
+}
+
 static void Restart(volatile UInt8 *memory, const UInt32 *table, int count)
 {
     int i;
@@ -533,6 +552,7 @@ Boolean RadeonWake(volatile UInt8 *memory, const UInt32 *table, int count, Boole
     if (!gSaved.valid || !gRegs) return false;
     if (lost) {
         if (!table || count < 2) return false;
+        if (!RadeonLostPower()) ClocksFromPCI();
         Restart(memory, table, count);
         for (i = 0; i < 8; i++) {
             OUTREG(SURFACE0_LOWER_BOUND + 0x10 * i, gSaved.lower[i]);
@@ -569,8 +589,8 @@ void RadeonLight(void) { OUTREG(LVDS_GEN_CNTL, gSaved.reg[R_LVDS_GEN]); }
 int RadeonCompare(RadeonDifference *to, int room)
 {
     int i, n = 0;
-#define LOOK(kind, at, was, now) do { UInt32 v_ = (now); if (v_ != (was)) { if (n < room) { \
-        to[n].where = ((UInt32)(kind) << 16) | (at); to[n].was = (was); to[n].now = v_; } n++; } } while (0)
+#define LOOK(kind, at, before, after) do { UInt32 b_ = (before), a_ = (after); if (a_ != b_) { if (n < room) { \
+        to[n].where = ((UInt32)(kind) << 16) | (at); to[n].was = b_; to[n].now = a_; } n++; } } while (0)
     if (!gSaved.valid) return -1;
     for (i = 0; i < P_COUNT; i++) {
         UInt32 was = gSaved.pll[i];
