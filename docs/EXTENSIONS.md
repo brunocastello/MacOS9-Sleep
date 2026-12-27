@@ -146,3 +146,11 @@ startup, and while that failed it stayed at FULL until a later open (the Sound p
 A mute set in that state even made the full volume the remembered one. Now it is read when the component registers, while extensions load; while unknown the volume is a quarter,
 is never remembered or saved, and every open tries again. In QEMU (build with SOUND_EMULATOR): stored volume read at tick 1020, before any sound.
 Ruled out by reading code: Energy Saver only mutes and restores; the Sound Manager keeps a volume only until the next open; the codec is always set to unity.
+
+**The loud volume: the cause above was WRONG (2026-12-27).** The user's Check Log after a loud wake: volume read at startup (0x00200020), nothing set it, and the device had been
+open since tick 1825, through the sleep. So the codec was not set up again after losing its power; the Sound panel cured it by a close and open. Sound Support now sets the codec
+up again at sleepWakeUp (sleep queue entry while the hardware runs) and notes "going to sleep" and "awake" in the list. QEMU: the entry is called both ways; the codec itself is untested.
+
+**Which gamma is right (2026-12-27):** the panel's EDID says 2.2 (byte 23 = 0x78); Mac OS 9 expects 1.8. Without a table 2.2, too dark; "Mac Standard Gamma" (exponent 0.70, for tubes)
+gives 1.54, too light. Monitor Support 1.0d5 loads its own table, exponent 1.8/2.2, middle value 0x91; for the external monitor too. MonitorCheck shows the middle value in use, in case Mac OS
+puts another table in later. Not yet run on the iBook.
