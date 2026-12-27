@@ -39,7 +39,7 @@ jobs:
             "$RETRO68_IMAGE" bash -euxc '
               tc=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
               cmake -S . -B /tmp/build -DCMAKE_TOOLCHAIN_FILE="$tc"
-              cmake --build /tmp/build
+              cmake --build /tmp/build -j4 -- -k
               cp /tmp/build/LightTest.bin /tmp/build/DimCheck.bin /tmp/build/snowy.pef out/
             '
           ls -l out

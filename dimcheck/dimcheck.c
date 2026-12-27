@@ -14,6 +14,7 @@
 #include <Folders.h>
 #include <Script.h>
 #include <Devices.h>
+#include <Sound.h>
 #include <Video.h>
 #include <NameRegistry.h>
 #include "../video/diag.h"
@@ -23,7 +24,6 @@
 #define kSamples        30
 
 static volatile UInt8 *gRegs;
-static short gFile = 0;
 
 static UInt32 Reg(UInt32 at)
 {
