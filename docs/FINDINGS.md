@@ -244,3 +244,10 @@ After one of those three wakes the sound was loud; opening and closing the Sound
 volume itself and forgets it whenever nobody has it open; then it reads its preference, and if that fails it stays at full. Suspected,
 not proven. `audio/volume.patch` (local branch `sleep-volume` of MacOS9-Audio) keeps the volume in the system heap and lists what set
 it (SoundCheck writes the list to "Check Log"). If the list shows "volume set" with a high value, the Sound Manager did it instead.
+
+The sound extension with that patch: no loud wake seen in the user's test (2026-12-27).
+
+## AirPort log files off (2026-12-27)
+
+`airport/wake.patch` now also stops "AirPort Driver Log" and "AirPort Scanner Log" (build with AP_LOG_FILES=1 to have them again). The
+port scanner itself stays: it registers the port. Not in the patch: the control panel still names the log when the card fails.
