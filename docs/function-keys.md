@@ -10,8 +10,10 @@ Reported by the user from the Keyboard control panel ("hot function keys", F1-F7
 - The panel's names for F3-F6 (volume down, volume up, num lock, mute) differ from the printed ones (mute, down, up, num lock).
 - F12 is unassigned in the panel; eject is untestable until the DVD drive is replaced.
 
-This fits the screen light fault in FINDINGS.md (backlight driver finds no display). Not yet known: whether this
-test ran with the original ROM or the light test ROM.
+This fits the screen light fault in FINDINGS.md (backlight driver finds no display). The test ran with the old ROM.
+
+**With the light ROM (same day): F1/F2 change the light. Closed.** No on-screen bar appears for brightness; the user
+does not want one built.
 
 ---
 

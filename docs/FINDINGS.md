@@ -40,5 +40,6 @@ Device tree facts: Open Firmware itself reports cpu-version 80010201 (a 7455; th
 sleep-power-state D3cold: the same parts the mini-9 fixes target. power-mgt is via-pmu-99 with its own prim-info.
 
 **Hardware, LightTest (2026-12-26): passed.** LVDS_GEN_CNTL 000DFFA1 before; half light, light off and restore all
-seen on the panel. ROM test 1 (light control in the ndrv, "ATY," in the backlight driver) built, not booted yet.
-Function keys (user test, 2026-12-26): F3-F5 (volume) and F7 work, F6 presumed; only F1/F2 (brightness) have no effect. See function-keys.md.
+seen on the panel. ROM test 1 (light control in the ndrv, "ATY," in the backlight driver) boots on the iBook, and
+F1/F2 change the light (user test, 2026-12-26, Multiprocessing folder out). Next: display sleep with the patched plugin.
+Function keys (user test, 2026-12-26): F3-F5 (volume) and F7 work, F6 presumed; F1/F2 (brightness) needed the light ROM. See function-keys.md.
