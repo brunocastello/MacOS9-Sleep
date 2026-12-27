@@ -18,6 +18,7 @@
 #include <CodeFragments.h>
 #include <NameRegistry.h>
 #include "../monitorsupport/monitorsupport.h"
+#include "../video/diag.h"
 #include "../video/ddc.h"
 
 static char gText[60000];
@@ -46,6 +47,34 @@ static void Mode(const char *what, const ScreenMode *m)
     Item("  depth mode", m->mode);
     Item("  resolution", m->id);
     Item("  picture at", m->base);
+}
+/* what Mac OS asked of our driver, and when */
+static void Requests(const char *what, long ref)
+{
+    static Diag diag;
+    CntrlParam pb;
+    long i, k;
+    for (i = 0; i < (long)sizeof(pb); i++) ((char *)&pb)[i] = 0;
+    diag.calls = 0;
+    pb.ioCRefNum = (short)ref;
+    pb.csCode = kDiagCode;
+    *(Diag **)pb.csParam = &diag;
+    if (PBStatusSync((ParmBlkPtr)&pb) != noErr) return;
+    Item(what, (UInt32)diag.calls);
+    Put("  tick, code, depth, then what came with it\r");
+    for (i = diag.calls > 60 ? diag.calls - 60 : 0; i < diag.calls; i++) {
+        const DiagRecord *d = &diag.record[i % kDiagSlots];
+        UInt32 v[8];
+        v[0] = d->ticks; v[1] = (UInt32)d->code; v[2] = (UInt32)d->depth; v[3] = (UInt32)d->a; v[4] = (UInt32)d->b; v[5] = d->s0; v[6] = d->s1; v[7] = d->s2;
+        for (k = 0; k < 8; k++) {
+            char t[10];
+            int n;
+            for (n = 0; n < 8; n++) t[n] = "0123456789ABCDEF"[(v[k] >> (28 - 4 * n)) & 15];
+            t[8] = ' '; t[9] = 0;
+            Put(t);
+        }
+        Put("\r");
+    }
 }
 static void Extension(void)
 {
@@ -78,6 +107,12 @@ static void Extension(void)
     Item("    our driver: error", (UInt32)s->secondError);
     Mode("    before", &s->secondBefore);
     Mode("    after", &s->secondAfter);
+    Item("  began at tick", s->startTicks);
+    Item("  gamma in use from tick", s->shownTicks);
+    Item("    first driver said", (UInt32)s->shown[0]);
+    Item("    second driver said", (UInt32)s->shown[1]);
+    Requests("requests to the first driver", s->ref);
+    if (s->second == 3) Requests("requests to the second driver", s->secondRef);
 }
 static void Screens(void)
 {

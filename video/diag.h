@@ -4,6 +4,7 @@
 typedef struct {
     short code, depth;          /* the Control code, and the depth when it arrived */
     long a, b;                  /* entries: csStart, csCount; gamma: channels << 16 | count, width << 16 | formula */
+    unsigned long ticks;        /* when */
     unsigned long s0, s1, s2;   /* entries: first, middle, last color; gamma: red, green, blue at 0, 128, 255 */
 } DiagRecord;
 typedef struct {

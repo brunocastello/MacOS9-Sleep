@@ -1,7 +1,7 @@
 /* What the extension "Monitor Support" tells about itself: Gestalt 'MonS' gives the address of this block. */
 #include <MacTypes.h>
 #define kMonitorSelector 'MonS'
-#define kMonitorMagic    'MoS3'
+#define kMonitorMagic    'MoS4'
 enum {                                      /* state: how far it came. Below kMonitorReplacing nothing was changed */
     kMonitorStarted, kMonitorUnknownMac, kMonitorNoLibrary, kMonitorNoPanel, kMonitorDoneByROM, kMonitorOtherDriver, kMonitorNoScreen,
     kMonitorNoRoom, kMonitorBadFragment,
@@ -25,4 +25,6 @@ typedef struct {
     long secondRef, removeError, disableError, screensBefore, screensAfter;
     ScreenMode secondBefore, secondAfter;
     long secondError;
+    UInt32 startTicks, shownTicks;          /* when this began, and when startup was over and the gamma table came into use */
+    long shown[2];                          /* what the two drivers said to that; 1: not asked */
 } MonitorStatus;
