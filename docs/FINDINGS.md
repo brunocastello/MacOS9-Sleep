@@ -160,7 +160,13 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    Fix in MacOS9-Trackpad, branch `sleep-wake`: each report looks for the device in the list (CursorDeviceNextDevice,
    0x8414, only walks it); if it is gone, a silent notification leads to system task time, where a new one is made.
    This replaces both earlier attempts there. Not tested on hardware yet.
-   Also seen: the Magic Mouse does not wake the iBook (a key does).
+   Also seen: the Magic Mouse does not wake the iBook, and a USB stick is disconnected by the sleep, with an alert.
+   **USB wake, 2026-12-27, not tested yet:** from mini-9, `usbwake.c` now arms the NEC controllers (D3, PME on; on the mini
+   they then keep their state) and Intrepid's ports (FCR3 / FCR1 around MPCpuPlugin(12,3), hooked in via-pmu-99's data
+   at 0x124). Only ports with a device are armed. A Bluetooth device also needs "Allow Bluetooth devices to wake this
+   computer" in the Bluetooth panel, which turns on the module's own remote wakeup. Not known: which bus the iBook's
+   Bluetooth module is on, and whether the trackpad can signal a wake by touch. ROM in sleep-usb-1, .bin sha256
+   4da70258....
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
    - Reviewed against Linux and mini-9. Test only: a chip that still runs is put on the PCI clock before its PLLs stop
