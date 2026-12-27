@@ -1,0 +1,18 @@
+# Plan: from the ROM to extensions
+
+Wanted by the user (2026-12-27): the ROM as close as possible to the unsupported-G4 one; the CPU plugin in the
+Multiprocessing folder; a sleep extension ("Sleep Assistant" proposed) and a video one (name open). Not started, and
+nothing below marked "to find out" has been tried. Starts only once sleep is stable with the ROM.
+
+| Today in the ROM | Goes to | How |
+|---|---|---|
+| via-pmu-99, 27 words | sleep extension | patched in memory at startup, as mini-9 does with the same driver |
+| screen driver's two hold calls, 4 words | sleep extension | release that one hold in memory; to find out: only its own |
+| NativePowerMgrLib, display sleep with a hold | probably nowhere | only needed while real sleep was refused; to find out |
+| `usbwake.c` | sleep extension | already separate |
+| `radeonwake.c` (GPL-2.0) | sleep extension | leaves the video driver free of GPL code |
+| `snowy.c` (resolutions, colours, light) | video extension | an 'ndrv' file in Extensions; to find out: does it replace the running driver? |
+| backlight-2.1.1, "NVDA" to "ATY," | video extension, or stays | it is matched early in startup; to find out |
+
+Order: 1 sleep extension with the video still in the ROM; 2 video extension; 3 the original ROM again.
+The two talk through private Control calls: the card must not be touched while it has no power.
