@@ -86,3 +86,23 @@ the light went out or almost out, F1/F2 did not help, and a restart brought it b
 the power source (callback 0x2380), but its mains and battery tables are identical for this panel (data 0x6b0, 0x6d0),
 so that alone does not explain it. Suspects: the light driver left in a state other than 7, or the PMU or the old
 battery itself. `lightlog/` records registers, driver state (Status 0x5301 step, 0x530a state, 0x530b level) and battery.
+
+**Hardware, LightLog (2026-12-27, Multiprocessing folder out):** unplugging the adapter did not change the light, and
+F1/F2 worked on battery (LVDS_GEN_CNTL, the light driver's level and the driver's record agree throughout). Battery
+0xFA-0xFB of 0xFF (98%). The light lost during the mains failure was not reproduced; cause unknown. Any request of
+the light driver switches the light bits on, so dead keys then point away from that register. If it happens again: run
+LightLog before restarting.
+
+**The hold has a second owner.** With the folder out the count at 0x538 is 2; with the plugin registered it is 1. So
+via-pmu-99 takes one only when there is no plugin (as the code says), and something else always takes another. That
+unknown owner is what still refuses sleep with the plugin in: find it before real sleep.
+
+Display sleep reaches the ndrv as cscSetSync 7/7 then cscSetPowerState 2; waking as cscSetPowerState 3 then
+cscSetSync 0/7.
+
+## Next: real sleep
+
+1. Find the second owner of the hold (boot 3, compressed System resources, extensions; `PMBridgeAcknowledge(1)`).
+2. Port mini-9 `sleepfix.c`: Intrepid FCR bits in via-pmu-99, usb@1a clock, NEC OHCI, FCR5.
+3. Radeon: save and reinitialise in our ndrv (Linux radeon_pm.c, this family is powered off in sleep).
+4. Only then a first sleep test, with the plugin in. Until then: lid open, no Sleep.
