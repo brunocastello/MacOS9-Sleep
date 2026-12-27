@@ -71,6 +71,7 @@ static struct {
     UInt32 *picture;                        /* the screen's contents during the sleep */
     UInt32 sleeps, wakes, lost, configWritten;
     Boolean enlisted;                       /* our power handler is in the Power Manager's list */
+    Boolean added;                          /* as an entry of its own */
     long handlerError;
 } g;
 
@@ -293,16 +294,61 @@ static OSStatus InitVideo(const RegEntryID *node)
 }
 
 static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *node);
+/* Something in the system adds a "display" handler for each display before we can, and the Power Manager takes one per
+ * node (WakeTest, 2026-12-27: -13006). So ours stands in front of those: the card goes off after the last of them has
+ * gone to sleep and is back before the first of them wakes; either could touch it. */
+typedef OSStatus (*PowerProc)(UInt32 message, void *param, UInt32 refCon, RegEntryID *node);
+#define Low(a) (*(volatile UInt32 *)(a))
+#define kPowerGlobals 0xD18UL
+#define kMaxHandlers 4
+static struct { UInt32 entry; PowerProc original; Boolean slept; } gBehind[kMaxHandlers];
+static int gBehindCount;
+
+static Boolean Sane(UInt32 a) { return a >= 0x3000 && a < 0x80000000UL && !(a & 3); }
+static Boolean SaneCode(UInt32 a) { return Sane(a) || (a >= 0xFFC00000UL && !(a & 3)); }
+
+/* Puts Power in front of every display handler that is there now; harmless to repeat. */
+static void Adopt(void)
+{
+    UInt32 globals = Low(kPowerGlobals), e, mine = Low((UInt32)Power);
+    int n, k;
+    if (!Sane(globals)) return;
+    for (e = Low(globals + 0x308), n = 0; Sane(e) && n < 64; e = Low(e), n++) {
+        const char *type = (const char *)(e + 0x28), *want = "display";
+        UInt32 proc = Low(e + 4);
+        for (k = 0; k < 8 && type[k] == want[k]; k++) {}
+        if (k < 8 || proc == (UInt32)Power || (Low(e + 8) & 1) || !SaneCode(proc) || !SaneCode(Low(proc))) continue;
+        if (gBehindCount == kMaxHandlers) break;
+        /* a copy of this driver that was replaced: its record of the card is not ours, so it is left out */
+        for (k = 0; k < 8 && Low(Low(proc) + 4 * k) == Low(mine + 4 * k); k++) {}
+        gBehind[gBehindCount].entry = e;
+        gBehind[gBehindCount].original = k == 8 ? 0 : (PowerProc)proc;
+        gBehind[gBehindCount].slept = false;
+        gBehindCount++;
+        Low(e + 4) = (UInt32)Power;
+    }
+}
+
+static void GiveBack(void)
+{
+    int i;
+    for (i = 0; i < gBehindCount; i++)
+        if (Low(gBehind[i].entry + 4) == (UInt32)Power && gBehind[i].original) Low(gBehind[i].entry + 4) = (UInt32)gBehind[i].original;
+    gBehindCount = 0;
+}
+
 /* The display opens early in startup. Until the Power Manager has its globals, adding a handler would write to low
  * memory: tried again at each Control call. */
 static void Enlist(void)
 {
-    UInt32 globals;
     if (g.enlisted) return;
-    globals = *(volatile UInt32 *)0xD18;
     g.handlerError = 1;
-    if (globals < 0x3000 || globals >= 0x80000000 || (globals & 3)) return;
-    g.handlerError = AddDevicePowerHandler(&g.node, Power, 0, "display");
+    if (!Sane(Low(kPowerGlobals))) return;
+    Adopt();
+    if (gBehindCount == 0) {
+        g.handlerError = AddDevicePowerHandler(&g.node, Power, 0, "display");
+        g.added = g.handlerError == noErr;
+    } else g.handlerError = noErr;
     g.enlisted = g.handlerError == noErr;
 }
 
@@ -325,7 +371,9 @@ static OSStatus CloseVideo(void)
     (void)CancelTimer(g.timer, &remaining);
     if (g.vbl) (void)VSLDisposeInterruptService(g.vbl);
     g.vbl = 0;
-    if (g.enlisted && RemoveDevicePowerHandler(&g.node) == noErr) g.enlisted = false;
+    GiveBack();
+    if (g.added) (void)RemoveDevicePowerHandler(&g.node);
+    g.enlisted = g.added = false;
     RestoreTiling();
     return noErr;
 }
@@ -538,23 +586,33 @@ static Boolean WakeUp(Boolean restart)
 
 static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *node)
 {
-    (void)param; (void)refCon; (void)node;
+    PowerProc original = 0;
+    OSStatus err = noErr;
+    int i, me = -1;
+    for (i = 0; i < gBehindCount; i++) if (gBehind[i].entry == (UInt32)node - 0x14) me = i;
+    if (me >= 0) original = gBehind[me].original;
     switch (message) {
     case kSleepRequest:                     /* everyone is asked before anyone sleeps */
+        Adopt();
+        for (i = 0; i < gBehindCount; i++) gBehind[i].slept = false;
         MakeRoom();
         UsbWakePrepare(true, NULL);
-        return noErr;
+        return original ? original(message, param, refCon, node) : noErr;
     case kSleepDemand:
         UsbWakePrepare(true, NULL);
-        GoToSleep();
-        return noErr;
+        if (original) err = original(message, param, refCon, node);
+        if (me >= 0) gBehind[me].slept = true;
+        for (i = 0; i < gBehindCount && gBehind[i].slept; i++) {}
+        if (i == gBehindCount) GoToSleep();
+        return err;
     case kSleepWakeUp:
+        for (i = 0; i < gBehindCount; i++) gBehind[i].slept = false;
         (void)WakeUp(false);
-        return noErr;
+        return original ? original(message, param, refCon, node) : noErr;
     case kSleepRevoke:
-        return noErr;
+        return original ? original(message, param, refCon, node) : noErr;
     default:
-        return kPowerMgtMessageNotHandled;
+        return original ? original(message, param, refCon, node) : kPowerMgtMessageNotHandled;
     }
 }
 
@@ -599,6 +657,15 @@ static OSStatus Report(SleepReport *r)
     r->wakes = g.wakes;
     r->lost = g.lost;
     UsbWakePrepare(false, &r->usb);
+    r->behind = gBehindCount;
+    for (i = 0; i < kMaxHandlers; i++) {
+        UInt32 proc = i < gBehindCount ? (UInt32)gBehind[i].original : 0;
+        r->other[i].proc = proc;
+        r->other[i].code = proc ? Low(proc) : 0;
+        r->other[i].refCon = i < gBehindCount ? Low(gBehind[i].entry + 0xC) : 0;
+        r->other[i].ours = i < gBehindCount && RegistryEntryIDCompare((RegEntryID *)(gBehind[i].entry + 0x14), &g.node);
+        { int k; for (k = 0; k < 8; k++) r->other[i].words[k] = proc ? Low(Low(proc) + 4 * k) : 0; }
+    }
     return noErr;
 }
 

@@ -87,6 +87,7 @@ static void Beeps(int n) { while (n-- > 0) { SysBeep(10); Pause(40); } }
 
 static SleepReport gReport;
 static SleepCycle gCycle;
+static ConstStr255Param gVerdict = "\pNOT ready for sleep.";
 
 static Boolean Look(void)
 {
@@ -95,6 +96,19 @@ static Boolean Look(void)
     Item("driver's report: error", (UInt32)(long)err);
     if (err != noErr) return false;
     Item("power handler: error", (UInt32)gReport.handlerError);
+    Item("display handlers behind ours", (UInt32)gReport.behind);
+    for (i = 0; i < gReport.behind && i < 4; i++) {
+        int k;
+        Item("  code", gReport.other[i].code);
+        Item("    refCon", gReport.other[i].refCon);
+        Item("    our display", gReport.other[i].ours);
+        for (k = 0; k < 8; k++) Item("    ", gReport.other[i].words[k]);
+    }
+    Item("sleeps", gReport.sleeps);
+    Item("wakes", gReport.wakes);
+    Item("card lost its power", gReport.lost);
+    Item("NEC lost its settings", gReport.usb.lost);
+    Item("NEC set up again", gReport.usb.restored);
     Item("memory table: words", (UInt32)gReport.tableCount);
     for (i = 0; i < 8; i++) Item("  ", gReport.table[i]);
     Put("card's PCI settings\r");
@@ -147,11 +161,11 @@ static Boolean Run(void)
     (void)Save();
     Say("\pTest 1: the screen goes dark for a moment.", "\pTwo beeps when it is over.");
     Beeps(1);
-    if (!Cycle(false)) { Beeps(2); return Save(); }
+    if (!Cycle(false)) { Beeps(2); gVerdict = "\pNOT ready for sleep: test 1 failed."; return Save(); }
     Beeps(2);
     Say("\pTest 2, in 8 seconds: the video chip starts again.", "\pThree beeps when it is over. Dark for a minute? Restart.");
     Pause(480);
-    (void)Cycle(true);
+    if (Cycle(true) && gReport.handlerError == noErr && gReport.usb.wrapped == 2) gVerdict = "\pREADY for a real sleep.";
     Beeps(3);
     return Save();
 }
@@ -176,7 +190,7 @@ int main(void)
     SetPort(w);
     TextSize(12);
     saved = Run();
-    Say(saved ? "\pSaved: Wake Test, on the desktop." : "\pThe file could not be written.", "\pClick or press a key to quit.");
+    Say(saved ? "\pSaved: Wake Test, on the desktop." : "\pThe file could not be written.", gVerdict);
     FlushEvents(everyEvent, 0);
     while (!(WaitNextEvent(everyEvent, &e, 30, NULL) && (e.what == mouseDown || e.what == keyDown))) {}
     return 0;

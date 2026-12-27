@@ -16,4 +16,6 @@ typedef struct {
     long tableCount;            /* words of ATY,MRT */
     UInt32 table[8], config[16], sleeps, wakes, lost;
     UsbWakeReport usb;
+    long behind;                /* display handlers that ours stands in front of */
+    struct { UInt32 proc, code, refCon, ours, words[8]; } other[4];
 } SleepReport;
