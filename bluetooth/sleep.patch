@@ -1,23 +1,3 @@
-From ab1f07c7ac89dcab64908bf93f4d3fd5413ec232 Mon Sep 17 00:00:00 2001
-From: =?UTF-8?q?Bruno=20Castell=C3=B3?=
- <23453202+brunocastello@users.noreply.github.com>
-Date: Sun, 27 Dec 2026 13:12:07 -0300
-Subject: [PATCH] Sleep: drop gamepads and sound first, and take up stuck reads
- after the wake
-
-A gamepad sends its reports all the time, so it woke the Mac at once, and
-Bluetooth stayed dead: the reads posted before the sleep never completed.
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
----
- src/bt_a2dp.c           | 12 ++++++-
- src/bt_a2dp.h           |  1 +
- src/bt_btstack.c        | 44 +++++++++++++++++++++++++
- src/bt_probe.c          | 72 +++++++++++++++++++++++++++++++++++++++--
- src/bt_pump.h           |  4 +++
- src/hci_transport_os9.c | 13 ++++++++
- 6 files changed, 143 insertions(+), 3 deletions(-)
-
 diff --git a/src/bt_a2dp.c b/src/bt_a2dp.c
 index ccbdd5d..d1bcf15 100644
 --- a/src/bt_a2dp.c
@@ -58,18 +38,19 @@ index 68f18f4..54d7a58 100644
  unsigned long BT_AvStop(void);
  void  BT_AvGone(void);                                      /* the adapter or the driver goes */
 diff --git a/src/bt_btstack.c b/src/bt_btstack.c
-index 64d8ea8..d77c220 100644
+index 64d8ea8..bb5a7ab 100644
 --- a/src/bt_btstack.c
 +++ b/src/bt_btstack.c
-@@ -1290,6 +1290,7 @@ void BT_TryScanEnableProbe(void)
+@@ -1290,6 +1290,8 @@ void BT_TryScanEnableProbe(void)
       * answers is already answered -- we were plainly reachable -- so there is nothing
       * to lose by standing down and a run to lose by not. */
      if (gLastConnHandle != 0) return;
 +    if (gBtSleeping) return;                /* the answer would be lost: BT_CommandsQuiet */
++    if (gScanEnaReads != 0) return;         /* answered once is answered: see BT_CommandWatch */
      if ((tick++ % 50) != 0) return;
      rc = hci_send_cmd(&bt_read_scan_enable);
      gScanEnaRc = 0x100UL | (unsigned long)rc;
-@@ -5601,6 +5602,49 @@ int BT_DisconnectByAddr(unsigned long hi, unsigned long lo)
+@@ -5601,6 +5603,65 @@ int BT_DisconnectByAddr(unsigned long hi, unsigned long lo)
      return 1;
  }
  
@@ -116,11 +97,27 @@ index 64d8ea8..d77c220 100644
 +        && !hci_can_send_command_packet_now() && BT_CanSendCommand()) BT_InjectCommandCredit();
 +}
 +
++/* Every 100 ms. BTstack sends one command at a time and waits for its answer for good, so
++ * one lost answer stops everything that needs a command, for one the accepting of calls,
++ * until a restart. Measured on 2026-12-27: Read_Scan_Enable, sent after the second sleep,
++ * never answered; then 18 calls of the gamepad, each ended by the module with 0x10. A
++ * module answers in milliseconds, with a Command Status when the work takes longer: after
++ * three seconds the answer is not coming. */
++void BT_CommandWatch(void)
++{
++    static int stuck;
++    if (gBtSleeping || !gHciReady || hci_get_state() != HCI_STATE_WORKING
++        || hci_can_send_command_packet_now() || !BT_CanSendCommand()) { stuck = 0; return; }
++    if (++stuck < 30) return;
++    stuck = 0;
++    BT_InjectCommandCredit();
++}
++
  int BT_DeleteStoredKey(unsigned long hi, unsigned long lo)
  {
      bd_addr_t addr;
 diff --git a/src/bt_probe.c b/src/bt_probe.c
-index b384cf9..1e35fee 100644
+index b384cf9..c226558 100644
 --- a/src/bt_probe.c
 +++ b/src/bt_probe.c
 @@ -2280,6 +2280,7 @@ static void ConfigStepAny (USBPB *pb);
@@ -195,7 +192,15 @@ index b384cf9..1e35fee 100644
      /* The timer fires every 10 ms for the sake of sound; the rest wants 100. */
      BT_AvTick();
      {
-@@ -4305,6 +4349,8 @@ static void AclInCompletion(USBPB *pb)
+@@ -3071,6 +3115,7 @@ static OSStatus bt_pump_timer_sih(void *p1, void *p2)
+     }
+ 
+     gTimerRuns++;
++    BT_CommandWatch();
+     BT_ServiceMailbox();
+     /* btwake1: the module's remote wakeup, one request per tick. See BT_WakePump. */
+     BT_WakePump();
+@@ -4305,6 +4350,8 @@ static void AclInCompletion(USBPB *pb)
      /* aclread1: this read is over. Cleared FIRST, so the re-arm at the end posts the
       * next one and BT_AclLinkUp can arm a parked reader. */
      gAclReadOut = false;
@@ -204,7 +209,7 @@ index b384cf9..1e35fee 100644
      Bump(kWAclInComp);
      Note(kWAclInStatus, (unsigned long)pb->usbStatus);
      Note(kWAclInCount,  (unsigned long)pb->usbActCount);
-@@ -4569,6 +4615,8 @@ static void IntCompletion(USBPB *pb)
+@@ -4569,6 +4616,8 @@ static void IntCompletion(USBPB *pb)
       * this line. The slot arithmetic and its clamp are gone with the experiment. */
      UInt8 *evt = gEvent;
  
@@ -213,7 +218,7 @@ index b384cf9..1e35fee 100644
      Bump(kWIntComp);
      Note(kWIntStatus, (unsigned long)pb->usbStatus);
      Note(kWIntStatusFull, (unsigned long)pb->usbStatus);
-@@ -4635,7 +4683,13 @@ static void IntCompletion(USBPB *pb)
+@@ -4635,7 +4684,13 @@ static void IntCompletion(USBPB *pb)
       * shows the re-arm failing with kUSBUnknownPipeErr, which means completions were
       * arriving with statuses OTHER than kUSBAbortedError after the device had been
       * removed, and each one re-armed a dead pipe. gDeviceGone closes that. */
@@ -228,7 +233,7 @@ index b384cf9..1e35fee 100644
          OSStatus err;
  
          /* ⚠⚠ THE COMPLETION-STATUS CLEAR IS GONE, for the same reason as the ACL
-@@ -4646,7 +4700,7 @@ static void IntCompletion(USBPB *pb)
+@@ -4646,7 +4701,7 @@ static void IntCompletion(USBPB *pb)
           * The clear now happens only where r23's evidence actually put it -- on a
           * RE-ARM THAT IS REFUSED, below. That path was already here and already
           * correct; the redundant one above it was doing the damage. */
@@ -237,7 +242,7 @@ index b384cf9..1e35fee 100644
              Bump(kWIntEmptyReads);
  
          gIntPB.usbBuffer   = evt;
-@@ -5661,6 +5715,16 @@ static OSStatus ProbeNotify(UInt32 notification, void *pointer, UInt32 refCon)
+@@ -5661,6 +5716,16 @@ static OSStatus ProbeNotify(UInt32 notification, void *pointer, UInt32 refCon)
              /* btwake1: the first thing the module delivers from here on is what it had
               * to say when the Mac woke. Plain stores. */
              BT_WakeRecDemand();
@@ -254,7 +259,7 @@ index b384cf9..1e35fee 100644
          }
          return noErr;
      }
-@@ -5677,6 +5741,10 @@ static OSStatus ProbeNotify(UInt32 notification, void *pointer, UInt32 refCon)
+@@ -5677,6 +5742,10 @@ static OSStatus ProbeNotify(UInt32 notification, void *pointer, UInt32 refCon)
           * wakeup before re-applying it -- did the arming survive the sleep? */
          BT_WakeRecWake();
          gWakeAfterDelay = 30UL;
@@ -266,16 +271,17 @@ index b384cf9..1e35fee 100644
      Bump(kWNotifyOther);
      return noErr;
 diff --git a/src/bt_pump.h b/src/bt_pump.h
-index 030a127..ac27351 100644
+index 030a127..ccf8572 100644
 --- a/src/bt_pump.h
 +++ b/src/bt_pump.h
-@@ -804,6 +804,10 @@ void BT_WriteKeyToController(const unsigned char *addr, const unsigned char *key
+@@ -804,6 +804,11 @@ void BT_WriteKeyToController(const unsigned char *addr, const unsigned char *key
   * pulls in, and the signature uses plain bytes precisely so it need not. */
  int  BT_LinkKeyArchive(unsigned long hi, unsigned long lo);
  int  BT_DisconnectByAddr(unsigned long hi, unsigned long lo);
 +int  BT_DropForSleep(void);
 +int  BT_CommandsQuiet(void);           /* no command is waiting for its answer */
 +void BT_CreditAfterSleep(void);        /* give up on an answer lost in a sleep */
++void BT_CommandWatch(void);            /* the same at any time, after 3 s */
 +extern volatile int gBtSleeping;
  int  BT_ForgetPager(unsigned long hi, unsigned long lo);
  int  BT_LinkKeyArchivedCount(void);
@@ -304,6 +310,3 @@ index 677a275..a1cd437 100644
  void BT_InjectSyntheticFeatures(unsigned long handle)
  {
      unsigned char ev[13];
--- 
-2.98.0
-
