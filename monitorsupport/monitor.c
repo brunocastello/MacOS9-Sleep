@@ -1,12 +1,14 @@
 /* Monitor Support: gives the iBook's built-in panel our own screen driver (video/snowy.c), without a change to the Mac OS ROM file.
  *
  * The Mac starts with the ROM's generic screen driver. While extensions load, this one replaces it by ours, from its
- * resource 'ndrv' 128, and helps the ROM's light driver find the screen. Only on a Mac in the table below, and only if the
+ * resource 'ndrv' 128, and helps the ROM's light driver find the screen. The screen of the second output goes away if no
+ * monitor was there when the Mac was switched on: Open Firmware notes that in the output's "display-type". Only on a Mac in the table below, and only if the
  * panel is run by the generic driver; otherwise it changes nothing. It must load before Sleep Support, as the alphabet has it.
  * With Shift held at startup it does not load, and the generic driver goes on.
  * Written with the help of Claude (Anthropic). */
 #include <CodeFragments.h>
 #include <Devices.h>
+#include <Displays.h>
 #include <Gestalt.h>
 #include <MixedMode.h>
 #include <NameRegistry.h>
@@ -15,10 +17,10 @@
 #include <Video.h>
 #include "monitorsupport.h"
 
-static const struct { const char *mac, *panel; } kMacs[] = {
-    { "PowerBook6,7", "ATY,Snowy_A" },      /* iBook G4, mid 2005 */
+static const struct { const char *mac, *panel, *second; } kMacs[] = {
+    { "PowerBook6,7", "ATY,Snowy_A", "ATY,Snowy_B" },      /* iBook G4, mid 2005 */
 #ifdef MONITOR_SUPPORT_EMULATOR
-    { "PowerMac3,1", "QEMU,VGA" },          /* QEMU's mac99, with QEMU's own driver in the resource */
+    { "PowerMac3,1", "QEMU,VGA", "QEMU,VGA" },          /* QEMU's mac99, with QEMU's own driver in the resource */
 #endif
 };
 
@@ -57,6 +59,7 @@ static Boolean Says(const RegEntryID *node, const char *property, const char *te
     return Same(value, text);
 }
 
+static const char *gSecondName;
 static const char *Panel(void)
 {
     RegEntryID root;
@@ -64,7 +67,7 @@ static const char *Panel(void)
     int i;
     (void)RegistryEntryIDInit(&root);
     if (RegistryCStrEntryLookup(NULL, "Devices:device-tree", &root) != noErr) return 0;
-    for (i = 0; i < COUNT(kMacs); i++) if (Says(&root, "compatible", kMacs[i].mac)) panel = kMacs[i].panel;
+    for (i = 0; i < COUNT(kMacs); i++) if (Says(&root, "compatible", kMacs[i].mac)) { panel = kMacs[i].panel; gSecondName = kMacs[i].second; }
     (void)RegistryEntryIDDispose(&root);
     return panel;
 }
@@ -102,6 +105,7 @@ static long HelpLight(UInt32 entry)
 
 /* ---- the drivers ---- */
 static UInt32 gLightEntry;
+static Boolean gEmpty;                      /* the second output: no monitor was there at startup */
 static Boolean gOurs, gOther;               /* the panel is run by our driver; by neither ours nor the generic one */
 static void LookAtDrivers(const char *panel)
 {
@@ -125,6 +129,12 @@ static void LookAtDrivers(const char *panel)
         if (generic) gStatus.generic++;
         if (name[0] < 9 || name[1] != '.' || name[2] != 'D' || name[3] != 'i' || name[4] != 's' || name[5] != 'p') continue;
         on = Says(&device, "name", panel);
+#ifdef MONITOR_SUPPORT_EMULATOR             /* its two screens have the same name */
+        on = on && (**GetMainDevice()).gdRefNum == (short)~i;
+        if (!on && generic) { gStatus.secondRef = (short)~i; gEmpty = true; }
+#else
+        if (Says(&device, "name", gSecondName)) { gStatus.secondRef = (short)~i; gEmpty = Says(&device, "display-type", "NONE"); }
+#endif
         if (!on) continue;
         if (IsNamed(name, "\p.Display_Snowy")) gOurs = true;
         else if (generic && opened) gStatus.ref = (short)~i;
@@ -167,12 +177,41 @@ static Boolean KeepGamma(void)              /* the old driver's table goes away 
     return true;
 }
 
-/* The screen's record that the generic driver gave its picture to */
-static GDHandle Screen(void)
+/* QuickDraw's record of the screen that this driver runs */
+static GDHandle Screen(long ref)
 {
     GDHandle d;
-    for (d = GetDeviceList(); d; d = GetNextDevice(d)) if ((**d).gdRefNum == gStatus.ref) return d;
+    for (d = GetDeviceList(); d; d = GetNextDevice(d)) if ((**d).gdRefNum == ref) return d;
     return 0;
+}
+
+/* ---- the second output ---- */
+static long Screens(void)
+{
+    GDHandle d;
+    long n = 0;
+    for (d = GetDeviceList(); d; d = GetNextDevice(d)) n++;
+    return n;
+}
+static long LookAtSecond(void)
+{
+    GDHandle screen = gStatus.secondRef ? Screen(gStatus.secondRef) : 0;
+    Handle state = 0;
+    long result = 2;
+    gStatus.screensBefore = gStatus.screensAfter = Screens();
+    if (!screen) return 0;
+    if (!gEmpty) return 1;
+    if (screen == GetMainDevice()) return -1;
+    gStatus.removeError = DMBeginConfigureDisplays(&state);
+    if (gStatus.removeError != noErr) return -1;
+    gStatus.removeError = DMRemoveDisplay(screen, state);
+    if (gStatus.removeError != noErr) {
+        gStatus.disableError = DMDisableDisplay(screen, state);
+        if (gStatus.disableError != noErr) result = -1;
+    }
+    (void)DMEndConfigureDisplays(state);
+    gStatus.screensAfter = Screens();
+    return result;
 }
 
 static long Start(void)
@@ -193,7 +232,7 @@ static long Start(void)
     if (gOurs) return kMonitorDoneByROM;
     if (gOther) return kMonitorOtherDriver;
     if (!gStatus.ref) return kMonitorNoPanel;
-    screen = Screen();
+    screen = Screen(gStatus.ref);
     if (!screen) return kMonitorNoScreen;
     map = *(**screen).gdPMap;
     gStatus.gdBase = (UInt32)map->baseAddr;
@@ -248,6 +287,7 @@ static pascal void Entry(void)
     (void)NewGestaltValue(kMonitorSelector, (long)&gStatus);
     gStatus.state = Start();
     if (gStatus.state == kMonitorReady && gLightEntry) gStatus.light = HelpLight(gLightEntry);
+    if (gStatus.state == kMonitorReady || gStatus.state == kMonitorDoneByROM) gStatus.second = LookAtSecond();
 }
 /* sleepsupport/loader.c, 68K code, calls this */
 RoutineDescriptor MonitorSupportEntry = BUILD_ROUTINE_DESCRIPTOR(kPascalStackBased, Entry);

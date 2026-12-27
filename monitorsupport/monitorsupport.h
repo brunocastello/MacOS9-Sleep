@@ -1,7 +1,7 @@
 /* What the extension "Monitor Support" tells about itself: Gestalt 'MonS' gives the address of this block. */
 #include <MacTypes.h>
 #define kMonitorSelector 'MonS'
-#define kMonitorMagic    'MoS1'
+#define kMonitorMagic    'MoS2'
 enum {                                      /* state: how far it came. Below kMonitorReplacing nothing was changed */
     kMonitorStarted, kMonitorUnknownMac, kMonitorNoLibrary, kMonitorNoPanel, kMonitorDoneByROM, kMonitorOtherDriver, kMonitorNoScreen,
     kMonitorNoRoom, kMonitorBadFragment,
@@ -20,4 +20,6 @@ typedef struct {
     UInt32 holdBefore, holdReplaced, holdAfter;     /* reasons not to sleep, counted by the Power Manager */
     long light;                             /* 0 no light driver, 1 it looks for our screen now, 2 it did already, -1 unknown version */
     long moved;                             /* the picture was somewhere else afterwards */
+    long second;                            /* the second output: 0 not found, 1 a monitor is there, 2 none: screen taken away, -1 that failed */
+    long secondRef, removeError, disableError, screensBefore, screensAfter;
 } MonitorStatus;
