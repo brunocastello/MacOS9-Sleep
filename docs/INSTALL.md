@@ -11,6 +11,8 @@ Being written while the changes move out of the ROM file; so far only for the iB
    - If the Mac does not start: hold Shift, or start from a CD, and take the `Multiprocessing` folder out.
 2. **`Sleep Support` in Extensions.** Everything else: the ROM's drivers, USB, the Ethernet wait. It does not contain or replace item 1.
    With Sleep Support but without the plugin the Mac just goes on refusing to sleep.
-3. The Mac OS ROM file: for now one with our video driver. It and Sleep Support belong together: always install both of the same delivery. In the end the one of the installation, with "Monitor Support" for the video.
+3. **`Monitor Support` in Extensions** (1.0d1, not yet proven on the iBook): the screen driver, the brightness keys, and what Sleep Support needs to start the
+   graphics chip again. Without it Sleep Support changes nothing and the Mac refuses to sleep. Keep the names of the two: Monitor Support must load first.
+   The Mac OS ROM file stays the one of the installation. If the screen fails at startup, hold Shift: the ROM's basic driver goes on.
 4. For everything to come back after a sleep: our versions of Trackpad Driver, USB Bluetooth Support (with "Allow Bluetooth
    devices to wake this computer" on), AirPort Extreme Driver and Sound Support (it replaces "iBook Sound": remove that one).

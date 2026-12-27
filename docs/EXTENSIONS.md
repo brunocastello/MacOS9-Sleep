@@ -74,7 +74,7 @@ backlight's "ATY," only. That ROM needs 1.0d3: with 1.0d2 nothing would start th
 
 ## Monitor Support: what is known (2026-12-27)
 
-- **An extension can replace the running screen driver.** `monitorprobe/` in QEMU, with the iBook's original ROM drivers: while extensions load,
+- **An extension can replace the running screen driver.** A probe (git history: `monitorprobe/`) in QEMU, with the iBook's original ROM drivers: while extensions load,
   `ReplaceDriverWithFragment` (DriverLoaderLib) returned 0 for the main display's driver, its entry point became the new one, it
   answered cscGetCurMode with the same mode, base and resolution, and the Mac went on to the desktop. There it was the same driver
   as before, loaded from the extension; on the iBook ours takes over from the ROM's generic one.
@@ -84,3 +84,15 @@ backlight's "ATY," only. That ROM needs 1.0d3: with 1.0d2 nothing would start th
   place of the running one with the same call, without carrying Apple's code. Not tried.
 - The phantom display: nothing about it was tried. The user still looks for the video adapter.
 
+## Monitor Support 1.0d1 (2026-12-27), not yet run on the iBook
+
+`monitorsupport/`, with the loader of Sleep Support and snowy.pef as its resource 'ndrv' 128. Delivered with the installation's ROM, byte for byte
+(data fork sha256 135ec17e....), so nothing of ours is left in the ROM. Sleep Support stays 1.0d3.
+- QEMU with that ROM and `vga-ndrv?=false`, so that the ROM's generic driver (COFB) runs the screen as on the iBook: replaced without an error, same address,
+  Sleep Support ready after it. The versions for the iBook change nothing there (state 1). Not testable there: snowy.c taking over, the light.
+- The generic driver's hold on sleep does go when it is replaced (1 -> 0); the extension lets go only if it did not.
+- Light: backlight 2.1.1 repeats its search at every request until it finds a display, so changing its "NVDA" in memory (data+0xEBA) is enough.
+- The Display Manager does not know the generic driver's resolution (0x3F) in the new driver and later takes the driver's default:
+  640x480 with QEMU's, 1024x768 with ours. So a smaller resolution or fewer colours chosen by the user may not come back at startup. Open.
+- `monitorcheck/` (MonitorCheck, log "Monitor Log") tells what the Mac knows of the second output, for the phantom display: one log without
+  a monitor, one started with a monitor. The user has found the adapter.
