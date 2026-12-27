@@ -62,3 +62,11 @@ If anything is not as expected nothing is changed, and the Mac refuses to sleep 
 instead of 19.4: the Ethernet word had been changed in a copy that nobody uses. The photos show the running driver in the system
 heap (0x1DD4A0) still waiting 200 times; it is there before extensions load. 1.0d2 changes every copy in the system heap.
 
+**1.0d2 PASSED (2026-12-27):** way back 19.0 s, two copies of the Ethernet driver changed (0x114F20, 0x1DD4A0). Sound Support in use, sound fine.
+
+**1.0d3, not yet run on the iBook:** the graphics chip moved into Sleep Support (`display.c`, `radeonwake.c`), so the extension is GPL-2.0 and the
+screen driver holds no GPL code and no power handler. The two meet through `video/partner.h`: at startup the extension asks the driver
+(Status 203) for the addresses and four routines. The ROM (sha256 of the .bin 6ba2dabc....) differs from the original in snowy.pef and
+backlight's "ATY," only. That ROM needs 1.0d3: with 1.0d2 nothing would start the chip again after a sleep. The other way round,
+1.0d3 on the older ROM refuses to sleep (state 11). WakeTest is gone (git history has it).
+
