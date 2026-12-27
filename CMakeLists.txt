@@ -24,7 +24,7 @@ target_link_libraries(HoldOwner NameRegistryLib)
 add_application(WakeTest waketest/waketest.c TYPE "APPL" CREATOR "SlpW")
 target_link_libraries(WakeTest NameRegistryLib)
 
-add_application(SleepLog sleeplog/sleeplog.c TYPE "APPL" CREATOR "SlpG")
+add_application(SleepLog sleeplog/sleeplog.c sleeplog/sleeplog.r TYPE "APPL" CREATOR "SlpG")
 target_link_libraries(SleepLog NameRegistryLib)
 
 # the driver as an ndrv: no runtime library, linked as classicvirtio does (video/ndrv.lds, MIT)
