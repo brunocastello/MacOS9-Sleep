@@ -138,3 +138,11 @@ the table (`gammaWaits`) until Control 204; the extension sends that from a Noti
 958, window gone about 1024-1067, response at 1455 with the desktop already there, so the desktop may be dark for a moment. QEMU's driver answers 204 with -50, ours is untested.
 MonitorCheck now lists the requests to our drivers with their ticks.
 Loud volume after a wake: twice so far, once without and once with the external monitor. The Sound Support in use has the event list; SoundCheck reads it (before a restart).
+
+**Monitor Support 1.0d4 withdrawn (2026-12-27):** the user prefers the gamma table in the middle of startup, as in 1.0d3, to a dark window all the way. The code is back to 1.0d3.
+
+**Sound Support, the loud volume (2026-12-27, not yet run on the iBook):** cause deduced, not measured. The driver read its stored volume when something first opened it after
+startup, and while that failed it stayed at FULL until a later open (the Sound panel) read it. Our tests restart and sleep at once, so the first open can be at the wake.
+A mute set in that state even made the full volume the remembered one. Now it is read when the component registers, while extensions load; while unknown the volume is a quarter,
+is never remembered or saved, and every open tries again. In QEMU (build with SOUND_EMULATOR): stored volume read at tick 1020, before any sound.
+Ruled out by reading code: Energy Saver only mutes and restores; the Sound Manager keeps a volume only until the next open; the codec is always set to unity.
