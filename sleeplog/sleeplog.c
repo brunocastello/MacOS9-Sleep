@@ -301,13 +301,14 @@ static pascal void Camera(TMTaskPtr task)
         if (p->r1) {
             /* Only what lies between frames that are there, or below the end of the program's stack, is sure to be memory. */
             UInt32 end = p->r1, base = Low4(0x908), next, f;
-            if ((end & 15) == 0 && (end < Low4(0x108) || end >= 0x50000000) && end < 0x68000000) {
+            if ((end & 7) == 0 && (end < Low4(0x108) || end >= 0x50000000) && end < 0x68000000) {
                 if (end < base && base - end < 0x40000) end = base;
                 else for (f = 0; f < 40; f++) {
                     next = Low4(end);
                     if ((next & 3) || next <= end || next - end > 0x2000) break;
                     end = next;
                 }
+                if (p->r1 < Low4(0x108) - 0x4000 && end < p->r1 + 4 * (kPhotoWords - kTopWords)) end = p->r1 + 4 * (kPhotoWords - kTopWords);
                 for (k = 0; k < kPhotoWords - kTopWords && p->r1 + 4 * k < end; k++) p->stack[kTopWords + k] = Low4(p->r1 + 4 * k);
             }
         }
@@ -397,6 +398,31 @@ static void SavePhotos(void)
     (void)FSClose(file);
     (void)FlushVol(NULL, vol);
     Number("photos", (UInt32)gPhotoCount); Number(" places", (UInt32)count); Put("\r");
+}
+
+/* The names of what is installed, to know whose code the photos may show. */
+static void Folder(OSType which, const char *title)
+{
+    short vol, i;
+    long dir;
+    CInfoPBRec pb;
+    Str255 name;
+    char text[72];
+    Put(title); Put("\r");
+    if (FindFolder(kOnSystemDisk, which, kDontCreateFolder, &vol, &dir) != noErr) return;
+    for (i = 1; i < 400; i++) {
+        short k, n;
+        pb.hFileInfo.ioCompletion = NULL;
+        pb.hFileInfo.ioNamePtr = name;
+        pb.hFileInfo.ioVRefNum = vol;
+        pb.hFileInfo.ioDirID = dir;
+        pb.hFileInfo.ioFDirIndex = i;
+        if (PBGetCatInfoSync(&pb) != noErr) break;
+        n = name[0] > 63 ? 63 : name[0];
+        for (k = 0; k < n; k++) text[k] = (char)name[k + 1];
+        text[n] = 0;
+        Put("  "); Put(text); Put("\r");
+    }
 }
 
 static OSStatus Timed(UInt32 message, void *param, UInt32 refCon, RegEntryID *node)
@@ -552,6 +578,9 @@ static Boolean Run(void)
     Comeback();
     LeaveThem();
     SavePhotos();
+    Folder(kExtensionFolderType, "Extensions");
+    Folder(kControlPanelFolderType, "Control Panels");
+    Folder(kStartupFolderType, "Startup Items");
     (void)Call(false, kSleepReportCode, &gReport);
     if (gReport.sleeps == sleeps) Put("the driver did not see a sleep\r");
     Say("\pAwake. Keep moving the cursor for 12 seconds.", "\pTwo beeps when it is over.");
