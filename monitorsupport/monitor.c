@@ -13,12 +13,10 @@
 #include <Gestalt.h>
 #include <MixedMode.h>
 #include <NameRegistry.h>
-#include <Notification.h>
 #include <Quickdraw.h>
 #include <Resources.h>
 #include <Video.h>
 #include "monitorsupport.h"
-#include "../video/partner.h"
 
 static const struct { const char *mac, *panel, *second; } kMacs[] = {
     { "PowerBook6,7", "ATY,Snowy_A", "ATY,Snowy_B" },      /* iBook G4, mid 2005 */
@@ -299,36 +297,13 @@ static long Start(void)
     return done == 0 ? kMonitorBadFragment : done == 1 ? kMonitorReplaceFailed : kMonitorReady;
 }
 
-/* ---- the gamma table waits until startup is over ---- */
-/* The ROM's generic driver has a gamma table but cannot give it to this chip. With ours it takes effect, and everything on the
- * screen gets lighter; in the middle of startup that is seen in the window with the icons. So our driver only keeps the table at
- * first. The Notification Manager calls this when the first application runs, as the desktop is drawn. */
-static NMRec gStartupOver;
-static pascal void StartupOver(NMRecPtr rec)
-{
-    (void)NMRemove(rec);
-    gStatus.shownTicks = L(0x16A);
-    gStatus.shown[0] = Ask(gStatus.ref, kShowGammaCode, 0, true);
-    if (gStatus.second == 3) gStatus.shown[1] = Ask(gStatus.secondRef, kShowGammaCode, 0, true);
-}
-static RoutineDescriptor gStartupOverRD = BUILD_ROUTINE_DESCRIPTOR(uppNMProcInfo, StartupOver);
-static void WaitForStartup(void)
-{
-    gStartupOver.qType = nmType;
-    gStartupOver.nmResp = (NMUPP)&gStartupOverRD;
-    if (NMInstall(&gStartupOver) != noErr) StartupOver(&gStartupOver);
-}
-
 static pascal void Entry(void)
 {
     gStatus.magic = kMonitorMagic;
-    gStatus.startTicks = L(0x16A);
-    gStatus.shown[0] = gStatus.shown[1] = 1;
     (void)NewGestaltValue(kMonitorSelector, (long)&gStatus);
     gStatus.state = Start();
     if (gStatus.state == kMonitorReady && gLightEntry) gStatus.light = HelpLight(gLightEntry);
     if (gStatus.state == kMonitorReady || gStatus.state == kMonitorDoneByROM) gStatus.second = LookAtSecond();
-    if (gStatus.state == kMonitorReady) WaitForStartup();
 }
 /* sleepsupport/loader.c, 68K code, calls this */
 RoutineDescriptor MonitorSupportEntry = BUILD_ROUTINE_DESCRIPTOR(kPascalStackBased, Entry);

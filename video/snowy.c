@@ -108,7 +108,6 @@ static struct {
     UInt32 waitingLight[3];
     UInt32 *picture;                        /* the screen's contents during the sleep */
     long pictureWords;                      /* room there */
-    Boolean gammaWaits;                     /* the table is known but not used yet, see kShowGammaCode */
     Boolean keepPicture;                    /* no gray when the tiling goes */
 #ifdef SECOND_OUTPUT
     ModeList list;
@@ -153,14 +152,13 @@ static void Color(long index, UInt32 r, UInt32 green, UInt32 b)
     SetReg(PALETTE_DATA, (r << 16) | (green << 8) | b);
 }
 /* In 256 colors the palette holds the colors; in the other depths it holds the gamma curves. */
-static UInt32 Curve(int c, UInt32 v) { return g.gammaWaits ? v : g.gamma[c][v]; }
 static void LoadPalette(void)
 {
     long i;
     OurPalette();
     for (i = 0; i < 256; i++)
-        if (g.depth == 8) Color(i, Curve(0, g.clut[i][0]), Curve(1, g.clut[i][1]), Curve(2, g.clut[i][2]));
-        else Color(i, Curve(0, (UInt32)i), Curve(1, (UInt32)i), Curve(2, (UInt32)i));
+        if (g.depth == 8) Color(i, g.gamma[0][g.clut[i][0]], g.gamma[1][g.clut[i][1]], g.gamma[2][g.clut[i][2]]);
+        else Color(i, g.gamma[0][i], g.gamma[1][i], g.gamma[2][i]);
 }
 
 #ifdef SECOND_OUTPUT
@@ -490,7 +488,7 @@ static OSStatus InitVideo(const RegEntryID *node)
         g.clut[i][0] = g.clut[i][1] = g.clut[i][2] = (UInt8)i;
     }
     g.vbl = 0;
-    g.linear = g.gammaWaits = false;
+    g.linear = false;
     g.running = g.interrupts = g.gray = g.dark = false;
     g.frames = 0;
     return noErr;
@@ -561,12 +559,12 @@ static OSStatus PutEntries(const VDSetEntryRecord *r, Boolean direct)
         if (at < 0 || at > 255) return controlErr;
         if (!direct) {
             g.clut[at][0] = (UInt8)red; g.clut[at][1] = (UInt8)green; g.clut[at][2] = (UInt8)blue;
-            Color(at, Curve(0, red), Curve(1, green), Curve(2, blue));
+            Color(at, g.gamma[0][red], g.gamma[1][green], g.gamma[2][blue]);
         } else if (g.depth == 15 && r->csCount <= 31) {     /* 32 levels, each covering 8 of the palette */
             long k;
-            for (k = 0; k < 8 && at < 32; k++) Color(at * 8 + k, Curve(0, red), Curve(1, green), Curve(2, blue));
+            for (k = 0; k < 8 && at < 32; k++) Color(at * 8 + k, g.gamma[0][red], g.gamma[1][green], g.gamma[2][blue]);
         } else {
-            Color(at, Curve(0, red), Curve(1, green), Curve(2, blue));
+            Color(at, g.gamma[0][red], g.gamma[1][green], g.gamma[2][blue]);
         }
     }
     return noErr;
@@ -583,7 +581,6 @@ static void Note(short code, const void *p)
     d->code = code;
     d->depth = (short)g.depth;
     d->a = d->b = 0;
-    d->ticks = *(volatile UInt32 *)0x16A;
     d->s0 = d->s1 = d->s2 = 0;
     if (code == cscSetEntries || code == cscDirectSetEntries) {
         const VDSetEntryRecord *r = p;
@@ -730,7 +727,6 @@ static OSStatus TakeOver(const RegEntryID *node)
     int k;
     OSStatus err = InitVideo(node);
     if (err != noErr) return err;
-    g.gammaWaits = true;
     screen = (volatile UInt32 *)Base();
     spare = (volatile UInt32 *)(Base() + kSpare);
     n = PictureWords(g.depth);
@@ -857,9 +853,6 @@ static OSStatus DoControl(short code, void *p)
         return PutEntries(p, true);
     case cscSetGamma:
         LoadGamma((const GammaTbl *)((VDGammaRecord *)p)->csGTable);
-        return noErr;
-    case kShowGammaCode:
-        if (g.gammaWaits) { g.gammaWaits = false; LoadPalette(); }
         return noErr;
     case cscGrayPage:
         if (((VDPageInfo *)p)->csPage != 0) return paramErr;

@@ -10,8 +10,6 @@
 #include <NameRegistry.h>
 #define kSleepReportCode  202               /* Status: a DriverReport, for SleepLog; it changes nothing */
 #define kSleepPartnerCode 203
-#define kShowGammaCode 204                  /* Control, no parameter: from now on the gamma table counts. A driver that replaced another
-                                             * one during startup leaves the colours as they were until it gets this (Monitor Support) */
 #define kPartnerMagic     'SlP1'
 #define kChipRV350        0x350
 typedef struct {

@@ -57,7 +57,7 @@ jobs:
           sudo chown -R "$(id -u)" out
           python3 -I tools/mkext.py out/Loader.flt out/support.pef out/SleepSupport.bin "Sleep Support" 1.0d4
           python3 -I tools/mkext.py out/Loader.flt out/supportEmulator.pef out/SleepSupportEmulator.bin "Sleep Support" 1.0d4
-          python3 -I tools/mkext.py out/MonitorLoader.flt out/monitor.pef out/MonitorSupport.bin "Monitor Support" 1.0d4 out/snowy.pef out/snowy2.pef
+          python3 -I tools/mkext.py out/MonitorLoader.flt out/monitor.pef out/MonitorSupport.bin "Monitor Support" 1.0d3 out/snowy.pef out/snowy2.pef
           ls -l out
 
       # MacBinary file: decode with StuffIt Expander on Mac OS 9.

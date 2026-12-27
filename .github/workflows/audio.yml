@@ -56,11 +56,15 @@ jobs:
               cmake --build /tmp/build
               cp /tmp/build/iBookSound.bin out/
               cp /tmp/build/SoundCheck.bin out/
+              cmake -S . -B /tmp/emulator -DCMAKE_TOOLCHAIN_FILE="$tc" -DCMAKE_C_FLAGS=-DSOUND_EMULATOR
+              cmake --build /tmp/emulator --target iBookSound
+              cp /tmp/emulator/iBookSound.bin out/Emulator.bin
             '
           ls -l out
           # the name the file gets on the Mac
           sudo chown -R "$(id -u)" out
           python3 -I tools/mbname.py out/iBookSound.bin out/SoundSupport.bin "Sound Support" --custom-icon; rm out/iBookSound.bin
+          python3 -I tools/mbname.py out/Emulator.bin out/SoundSupportEmulator.bin "Sound Support" --custom-icon; rm out/Emulator.bin
 
       # MacBinary file: decode with StuffIt Expander on Mac OS 9.
       - uses: actions/upload-artifact@v4
