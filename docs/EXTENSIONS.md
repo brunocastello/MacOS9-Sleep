@@ -35,3 +35,5 @@ changes the word in memory. The wake with an Ethernet cable plugged in is not te
   not decided: "Sleep Assistant" for sleep and "ATI Video" for video (generic names, not "iBook"; a friend's extension is also called
   "Sleep Assistant"). Nothing proposed for Ethernet.
 
+Ethernet, after the user asked why it should be an extension of its own: proposed to have none. It is one word, so the sleep extension changes
+it in memory; if that proves impossible, drop it (the wake is about 3 s longer, nothing else is lost).
