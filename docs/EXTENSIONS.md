@@ -106,3 +106,18 @@ corrected. Two Monitor Logs, without and with a monitor (their files are not in 
   a fixed list, up to the largest possible. MonitorCheck now reads the EDID over the cable (`video/ddc.h`), and the clocks.
   The chip has 32 MB, the second picture starts at 16 MB: 2560x1600 fits in millions, 3840x2160 only in thousands.
 - Not looked at yet: a sleep with a monitor connected.
+
+**1.0d2 on the iBook (2026-12-27, with a 17" monitor of unknown make on VGA):** both screens work. Reading EDID over the cable works (the panel's own came back whole on
+the wires at 0x64), but this monitor does not answer on 0x60, nor did it answer Open Firmware. Clock reference 27 MHz (checked with P2PLL: 12, 0x500B3 = 25.17 MHz).
+Fault seen by the user: during startup the "Mac OS 9.2" window disappears and leaves a gray screen. Not from taking the second screen away (filmed in QEMU: the
+window stays), so from snowy.c filling the screen with gray when it found no memory to keep the picture in.
+
+**Monitor Support 1.0d3 with Sleep Support 1.0d4, not yet run on the iBook; they belong together:**
+- The takeover shows a copy of the picture from unused memory of the card while the rows are put in order: nothing is filled with gray, no memory of the Mac is needed.
+- `snowy2.pef`: snowy.c built with SECOND_OUTPUT, for ATY,Snowy_B, 'ndrv' 129, named .Display_Snowy_2. 256 colours, thousands, millions; every resolution is a timing.
+  `video/modes.c`: the list comes from the EDID (detailed timings, CEA block, limits) and the standard timings that lie within it; without an EDID the common ones up to
+  1920x1200, where those above 1024x768 are marked "to confirm". `tools/test_modes.c` runs in CI; for 640x480 it gives Open Firmware's own register values.
+  Largest: 2560x1600 in millions, 3840x2160 at 30 Hz in thousands (16 MB). A guess, to be seen on hardware: GRPH2_BUFFER_CNTL at high data rates.
+- The palette registers serve both outputs (DAC_CNTL2 bit 5): each driver now selects its own first. With a monitor connected the panel's colours went to the monitor before.
+- Byte swapping: the panel uses SURFACE_CNTL, the second output a surface region with its own swapping, so both depths are independent.
+- Sleep: both drivers save and restore their picture; Sleep Support calls the second one too. Not testable in QEMU, like all of the above except the installing.
