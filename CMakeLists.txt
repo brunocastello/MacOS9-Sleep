@@ -48,7 +48,7 @@ foreach(kind "" "Emulator")
     endif()
     set_target_properties(${lib} PROPERTIES
         LINK_FLAGS "-T ${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.lds -Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/sleepsupport/support.exp -Wl,--gc-sections -Wl,--gc-keep-exported")
-    target_link_libraries(${lib} InterfaceLib DriverServicesLib NameRegistryLib PCILib)
+    target_link_libraries(${lib} DriverServicesLib NameRegistryLib PCILib InterfaceLib)     # this order: UpTime as in the driver
     add_custom_command(OUTPUT support${kind}.pef COMMAND ${MAKE_PEF} lib${lib}.so -o support${kind}.pef DEPENDS ${lib})
     add_custom_target(${lib}pef ALL DEPENDS support${kind}.pef)
 endforeach()
