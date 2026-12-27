@@ -43,3 +43,13 @@ sleep-power-state D3cold: the same parts the mini-9 fixes target. power-mgt is v
 seen on the panel. ROM test 1 (light control in the ndrv, "ATY," in the backlight driver) boots on the iBook, and
 F1/F2 change the light (user test, 2026-12-26, Multiprocessing folder out). Next: display sleep with the patched plugin.
 Function keys (user test, 2026-12-26): F3-F5 (volume) and F7 work, F6 presumed; F1/F2 (brightness) needed the light ROM. See function-keys.md.
+
+## Display sleep (2026-12-26)
+
+**Hardware: with the light ROM and the display timeout at 1 minute, the display did not sleep** (user test).
+Likely cause, from the code: `DoDim` -> `DPMSDisplayControl` (0x11d70) -> Display Manager selector 0x3a, with a
+16-byte power record (state 1 or 2 asleep, 3 on), for each display. Our snowy ndrv answered controlErr to both
+cscSetSync and cscSetPowerState. It now turns the light off for either and restores the level.
+Not excluded: the timer never expires (`CheckDimTimer` 0x8898). `dimcheck/` reads its state: globals at *(0xD18);
+0x188 last display activity, 0x190 timeout (units of 900 ticks), 0x538 "software still running", 0x194 dimming
+disabled, 0x129 bit 2 asleep.

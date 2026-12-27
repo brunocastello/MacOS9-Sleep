@@ -6,6 +6,9 @@ add_compile_options(-Wno-multichar -Wall)
 add_application(LightTest lighttest/lighttest.c TYPE "APPL" CREATOR "SlpL")
 target_link_libraries(LightTest NameRegistryLib)
 
+add_application(DimCheck dimcheck/dimcheck.c TYPE "APPL" CREATOR "SlpD")
+target_link_libraries(DimCheck NameRegistryLib)
+
 # the driver as an ndrv: no runtime library, linked as classicvirtio does (video/ndrv.lds, MIT)
 add_library(snowy SHARED video/snowy.c)
 target_compile_options(snowy PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns)

@@ -57,6 +57,7 @@ static struct {
     volatile Boolean running, interrupts;
     volatile long frames;
     Boolean gray;
+    Boolean dark;                           /* the Power Manager has the display asleep */
 } g;
 
 static Diag gDiag;
@@ -269,7 +270,7 @@ static OSStatus InitVideo(const RegEntryID *node)
     }
     g.vbl = 0;
     g.linear = false;
-    g.running = g.interrupts = g.gray = false;
+    g.running = g.interrupts = g.gray = g.dark = false;
     g.frames = 0;
     return noErr;
 }
@@ -388,19 +389,45 @@ static void Note(short code, const void *p)
     } else if (code == cscSwitchMode) {
         d->a = ((const VDSwitchInfoRec *)p)->csMode;
         d->b = (long)((const VDSwitchInfoRec *)p)->csData;
+    } else if (p && code == cscSetSync) {
+        d->a = ((const VDSyncInfoRec *)p)->csMode;
+        d->b = ((const VDSyncInfoRec *)p)->csFlags;
+    } else if (p && code == cscSetPowerState) {
+        d->a = (long)((const VDPowerStateRec *)p)->powerState;
+    } else if (p && code == cscPanelLight) {
+        d->a = ((const long *)p)[0];
+        d->b = ((const long *)p)[1];
     }
 }
 
-/* Only the light changes: the panel keeps its power and its picture (checked with LightTest). */
+/* Only the light changes: the panel keeps its power and its picture (checked with LightTest). The level stays
+ * in the register while the light is off. */
 typedef struct { UInt32 state, level, unused; } PanelLight;     /* state 0 is off, 7 on; level 0 to 255 */
 static void SetLight(const PanelLight *to)
 {
-    UInt32 v = Reg(LVDS_GEN_CNTL) & ~(kLightLevel | kLightPulse | kLightOn);
+    UInt32 v = Reg(LVDS_GEN_CNTL) & ~(kLightPulse | kLightOn);
     if (to->state != 0) {
         UInt32 level = to->level > 255 ? 255 : to->level < kLeastLight ? kLeastLight : to->level;
-        v |= (level << 8) | kLightPulse | kLightOn;
+        v = (v & ~kLightLevel) | (level << 8) | kLightPulse | kLightOn;
+        g.dark = false;         /* a brightness key always brings the light back */
     }
     SetReg(LVDS_GEN_CNTL, v);
+}
+/* display sleep: the light goes off, and comes back as it was */
+static void SetDark(Boolean dark)
+{
+    UInt32 v = Reg(LVDS_GEN_CNTL);
+    if (dark == g.dark) return;
+    g.dark = dark;
+    SetReg(LVDS_GEN_CNTL, dark ? v & ~(kLightPulse | kLightOn) : v | kLightPulse | kLightOn);
+}
+static OSStatus SetSync(const VDSyncInfoRec *s)
+{
+    UInt8 lines = s->csMode, which = s->csFlags;
+    if (which == 0 && lines == 0) which = kDPMSSyncMask;        /* the older way to ask for all of them */
+    if (!(which & kDPMSSyncMask)) return noErr;
+    SetDark((lines & which & kDPMSSyncMask) != 0);
+    return noErr;
 }
 
 /* ---- Control and Status ---- */
@@ -453,6 +480,14 @@ static OSStatus DoControl(short code, void *p)
         if (!p) return paramErr;
         SetLight(p);
         return noErr;
+    case cscSetSync:
+        if (!p) return paramErr;
+        return SetSync(p);
+    case cscSetPowerState:
+        if (!p) return paramErr;
+        SetDark(((VDPowerStateRec *)p)->powerState != kAVPowerOn);
+        ((VDPowerStateRec *)p)->powerFlags = 0;
+        return noErr;
     default:
         return controlErr;
     }
@@ -476,6 +511,16 @@ static OSStatus DoStatus(short code, void *p)
         }
         return noErr;
     }
+    case cscGetSync: {
+        VDSyncInfoRec *v = p;
+        v->csMode = v->csMode == 0xFF || g.dark ? kDPMSSyncMask : 0;    /* 0xFF asks what can be done */
+        v->csFlags = 0;
+        return noErr;
+    }
+    case cscGetPowerState:
+        ((VDPowerStateRec *)p)->powerState = g.dark ? kAVPowerStandby : kAVPowerOn;
+        ((VDPowerStateRec *)p)->powerFlags = 0;
+        return noErr;
     case cscPanelLight:         /* asked once: does this driver control the light? */
         return noErr;
     case cscGetMode: {
