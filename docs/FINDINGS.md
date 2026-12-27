@@ -41,4 +41,4 @@ sleep-power-state D3cold: the same parts the mini-9 fixes target. power-mgt is v
 
 **Hardware, LightTest (2026-12-26): passed.** LVDS_GEN_CNTL 000DFFA1 before; half light, light off and restore all
 seen on the panel. ROM test 1 (light control in the ndrv, "ATY," in the backlight driver) built, not booted yet.
-None of the special function keys works in OS 9 (F1/F2 brightness, F3 mute, F4/F5 volume, F6 num lock): separate issue.
+Function keys (user test, 2026-12-26): F3-F5 (volume) and F7 work, F6 presumed; only F1/F2 (brightness) have no effect. See function-keys.md.

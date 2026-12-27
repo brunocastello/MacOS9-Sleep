@@ -1,9 +1,17 @@
 # Function keys: raw analysis notes (static, untested)
 
-Leading hypothesis: the PMU never gets the table of special functions. OS 9's loader (ADBOp 0x28, codes from the
-keyboard node's F1..F7) was only found inside the PMU firmware update routine. Alternatives: "F-keys first" mode
-(ADBOp 0x29), or events lost after the PMU. Tests in order: Keyboard control panel checkbox; Key Caps with and
-without fn; then a small app sending both ADBOps. F12 (eject) is separate: the tree has no F12 property.
+**Hardware result, 2026-12-26: the "missing PMU table" hypothesis below is wrong. Do not build the ADBOp 0x28 app.**
+Reported by the user from the Keyboard control panel ("hot function keys", F1-F7 greyed out) and Key Caps:
+
+- Key Caps shows the F keys when fn is held (the control panel is set that way), so the PMU does translate them.
+- F3, F4, F5 change the volume. F7 changes the screen resolution (video mirroring in the panel, no label on the key).
+- F6 (num lock) is presumed to work: its green light comes on.
+- F1, F2 (brightness) appear in Key Caps but do not change the light. This is the only fault left.
+- The panel's names for F3-F6 (volume down, volume up, num lock, mute) differ from the printed ones (mute, down, up, num lock).
+- F12 is unassigned in the panel; eject is untestable until the DVD drive is replaced.
+
+This fits the screen light fault in FINDINGS.md (backlight driver finds no display). Not yet known: whether this
+test ran with the original ROM or the light test ROM.
 
 ---
 
