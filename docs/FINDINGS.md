@@ -148,6 +148,10 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    only added up; JCrsrTask (0x8EE) applies them, and the slot interrupt (0xbc90) calls it only for the queue at 0xD10,
    the main display's. Clicks do not pass there. Suspected, being measured: one of the two is wrong after the wake.
    SleepLog records both and tries three repairs.
+   **Third Sleep Log: not that either.** 0xD10 and 0x8EE are the same as before the sleep; AttachVBL and calling the
+   cursor task by hand (6 to 8 times, a finger on the pad) move nothing. So the fault is in what the task reads: the
+   cursor record or the device records (ExpandMem + 0x1E0), or the placement routine (0x2054 + 0x390).
+   The next SleepLog dumps them and tests one step at a time.
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
    - Reviewed against Linux and mini-9. Test only: a chip that still runs is put on the PCI clock before its PLLs stop

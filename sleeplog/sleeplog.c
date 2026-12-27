@@ -17,12 +17,11 @@
 #include <NameRegistry.h>
 #include <Devices.h>
 #include <Sound.h>
-#include <Retrace.h>
-#include <MixedMode.h>
+#include <CursorDevices.h>
 #include "../video/sleeptest.h"
 #include "tp_shared.h"         /* from MacOS9-Trackpad, MIT */
 
-static char gText[48000];
+static char gText[120000];
 static long gUsed = 0;
 static void Put(const char *s) { while (*s && gUsed < (long)sizeof(gText)) gText[gUsed++] = *s++; }
 static void Bytes(const void *from, long n)     /* text, with anything else as dots */
@@ -170,46 +169,85 @@ static void Pad(void)
     Put("  pad report "); Hex(b->last, kTpReportLen);
 }
 
-/* The cursor moves in a routine (JCrsrTask, 0x8EE) that the ROM calls from the frame interrupt of one display only: the
- * one whose queue is at 0xD10. Its count of frames is at +10. Clicks do not need any of it. */
+/* The ROM's own cursor records (MainCode 0x8992, 0x854e). ExpandMem + 0x1E0 leads to: +0 the list of devices, +4 the
+ * cursor. A device: +0 next, +4 its cursor, +0x6C acceleration table, +0x70..0x84 movement not applied yet.
+ * The cursor: +8 and +0xC the exact position, +0x10 the point, +0x14 "ignore what the devices moved". */
 #define Low4(a) (*(volatile UInt32 *)(a))
-static UInt32 gQueue, gTask;
-static short MainSlot(void)
+static Boolean Good(UInt32 a) { return a >= 0x100 && a < 0x40000000 && !(a & 1); }
+static void Dump(const char *what, UInt32 a, int n)
 {
-    AuxDCEHandle d = (AuxDCEHandle)GetDCtlEntry((**GetMainDevice()).gdRefNum);
-    return d ? (short)(**d).dCtlSlot : -1;
+    Item(what, a);
+    if (!Good(a)) return;
+    for (; n > 0; n -= 32, a += 32) { Put("    "); Hex((const volatile UInt8 *)a, n < 32 ? n : 32); }
 }
-static void Frames(void)
+static CursorDevicePtr PadDevice(void)
 {
-    UInt32 queue = Low4(0xD10);
-    Item("  main display's queue", queue);
-    if (queue >= 0x100 && queue < 0x40000000 && !(queue & 1)) Item("  its frames", Low4(queue + 10));
-    if (gQueue && gQueue != queue) Item("  frames of the queue before", Low4(gQueue + 10));
-    Item("  cursor task", Low4(0x8EE));
-    Item("  main slot", (UInt32)(long)MainSlot());
+    long value = 0;
+    if (Gestalt(kTpSelector, &value) != noErr || ((const TpBlock *)value)->magic != kTpMagic) return NULL;
+    return (CursorDevicePtr)((const TpBlock *)value)->cursor;
+}
+static void Records(void)
+{
+    UInt32 g = Low4(0x2B6), d;
+    GDHandle gd;
+    int i;
+    g = Good(g) ? Low4(g + 0x1E0) : 0;
+    Dump("  cursor globals", g, 0x30);
+    if (!Good(g)) return;
+    Dump("  cursor record", Low4(g + 4), 0x20);
+    for (d = Low4(g), i = 0; Good(d) && i < 6; d = Low4(d), i++) {
+        Dump("  device", d, 0x88);
+        Dump("    acceleration", Low4(d + 0x6C), 0x40);
+    }
+    Dump("  low memory", 0x828, 0x20);
+    Dump("  low memory", 0x8CC, 0x26);
+    if (Good(Low4(0x2054))) Item("  placement routine", Low4(Low4(0x2054) + 0x390));
+    for (gd = GetDeviceList(), i = 0; gd && i < 4; gd = GetNextDevice(gd), i++) {
+        Item("  display flags", (UInt32)(unsigned short)(**gd).gdFlags);
+        Put("    rectangle "); Hex((const volatile UInt8 *)&(**gd).gdRect, 8);
+    }
 }
 
-/* Three repairs, one at a time, each only while the cursor still stands where it woke. */
-static void Repair(int i, UInt32 still)
+/* One step of the way at a time. They stop as soon as the finger moves the cursor again. */
+static CursorDevicePtr gNew;
+static void Test(int n)
 {
-    if (Low4(0x828) != still) return;
-    if (i == 8 && (Low4(0xD10) != gQueue || Low4(0x8EE) != gTask)) {
-        Put("REPAIR 1: queue and task as before the sleep\r");
-        Low4(0x8EE) = gTask;
-        Low4(0xD10) = gQueue;
-    } else if (i == 13 && MainSlot() >= 0) {
-        Put("REPAIR 2: AttachVBL\r");
-        Item("  error", (UInt32)(long)AttachVBL(MainSlot()));
-    } else if (i >= 18 && Low4(0x8EE)) {
-        Put("REPAIR 3: the cursor task called by hand\r");
-        (void)CallUniversalProc((UniversalProcPtr)Low4(0x8EE), kPascalStackBased);
+    CursorDevicePtr pad = PadDevice();
+    OSErr err = noErr;
+    if (n == 1 && pad) {
+        Put("TEST 1: CursorDeviceMove, the trackpad's device\r");
+        err = CursorDeviceMove(pad, 40, 30);
+    } else if (n == 2 && pad) {
+        Put("TEST 2: acceleration set again\r");
+        err = CursorDeviceSetAcceleration(pad, 0x00010000);
+    } else if (n == 3 && pad) {
+        Put("TEST 3: CursorDeviceMoveTo\r");
+        err = CursorDeviceMoveTo(pad, 300, 200);
+    } else if (n == 4) {
+        Put("TEST 4: a new device\r");
+        err = CursorDeviceNewDevice(&gNew);
+        if (err != noErr) gNew = NULL;
+        else {
+            (void)CursorDeviceSetAcceleration(gNew, 0x00010000);
+            (void)CursorDeviceUnitsPerInch(gNew, (Fixed)200 << 16);
+            err = CursorDeviceMove(gNew, 40, 30);
+        }
+    } else if (n == 5) {
+        Put("TEST 5: position written by hand\r");
+        Low4(0x828) = 0x00C80190;
+        Low4(0x82C) = 0x00C80190;
+        *(volatile UInt8 *)0x8CE = 1;
     }
+    Item("  error", (UInt32)(long)err);
+    Records();
+    (void)Stop(6);
+    Put("a moment later\r");
+    Records();
 }
 
 static void Sample(void)
 {
     Item("ticks", TickCount());
-    Frames();
     Pad();
     if (Call(false, kSleepReportCode, &gReport) != noErr) { Put("  no answer\r"); return; }
     Item("  frames", gReport.frames);
@@ -227,29 +265,37 @@ static void Sample(void)
 static Boolean Run(void)
 {
     UInt32 sleeps, still;
-    int i;
+    int i, moved = 0;
     if (!Look()) { Put("not the right driver\r"); return Save(); }
     Put("\rbefore\r");
     Sample();
+    Records();
     (void)Stop(60);
     Sample();
+    Records();
     (void)Save();
     sleeps = gReport.sleeps;
-    gQueue = Low4(0xD10);
-    gTask = Low4(0x8EE);
     Say("\pReady. Leave this open and choose Special > Sleep.", "\pA key ends it.");
     do {
         if (Stop(60)) { Put("\rended by a key\r"); return Save(); }
     } while (Call(false, kSleepReportCode, &gReport) != noErr || gReport.sleeps == sleeps || gReport.wakes != gReport.sleeps);
     Say("\pAwake. Keep moving the cursor for 30 seconds.", "\pTwo beeps when it is over.");
     Put("\rafter\r");
-    still = Low4(0x828);
-    for (i = 0; i < 26; i++) {
-        Repair(i, still);
+    for (i = 0; i < 24; i++) {
+        if (i >= 4 && i < 19 && i % 3 == 1 && !moved) {
+            Test(i / 3);
+            (void)Save();
+        }
+        still = Low4(0x828);
         Sample();
-        if (i == 2 || i == 7 || i == 12 || i == 17) (void)Save();       /* before each repair */
+        if (i == 0 || i == 3) Records();
+        if (i == 0 || i == 3) (void)Save();             /* before the tests */
         (void)Stop(60);
+        if (Low4(0x828) != still) moved++;              /* the finger alone did it */
     }
+    Item("seconds in which the finger moved the cursor", (UInt32)moved);
+    Records();
+    if (gNew) (void)CursorDeviceDisposeDevice(gNew);
     (void)Look();
     Beeps(2);
     return Save();

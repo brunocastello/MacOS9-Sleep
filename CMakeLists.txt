@@ -25,7 +25,7 @@ add_application(WakeTest waketest/waketest.c TYPE "APPL" CREATOR "SlpW")
 target_link_libraries(WakeTest NameRegistryLib)
 
 add_application(SleepLog sleeplog/sleeplog.c sleeplog/sleeplog.r TYPE "APPL" CREATOR "SlpG")
-target_link_libraries(SleepLog NameRegistryLib)
+target_link_libraries(SleepLog NameRegistryLib /tmp/InterfacesAndLibraries/Libraries/PPCLibraries/CursorDevicesGlue.o)
 
 # the driver as an ndrv: no runtime library, linked as classicvirtio does (video/ndrv.lds, MIT)
 # radeonwake.c is GPL-2.0, so the built driver is too

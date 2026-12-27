@@ -21,11 +21,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # kept between builds: the archive is slow
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/dl
+          key: mpw-${{ env.MPW_SHA256 }}
+
       - name: Download Apple interfaces
         run: |
           mkdir -p "$RUNNER_TEMP/dl"
           cd "$RUNNER_TEMP/dl"
-          curl -fsSL --retry 5 --retry-all-errors -o MPW-GM.img.bin "$MPW_URL"
+          [ -f MPW-GM.img.bin ] || curl -fsSL --retry 5 --retry-all-errors -o MPW-GM.img.bin "$MPW_URL"
           echo "$MPW_SHA256  MPW-GM.img.bin" | sha256sum -c
 
       - name: Build
