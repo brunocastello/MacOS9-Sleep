@@ -212,7 +212,10 @@ static long Start(void)
     if (plugin != 1) return kSupportOtherPowerPlugin;
     gStatus.holdBefore = L(L(0xD18) + 0x538);
     /* Only our own driver can start the graphics chip again. */
-    if (!LookAtDisplays() || gStatus.ourDrivers != 1) return kSupportNoDisplayDriver;
+    if (!LookAtDisplays()) return kSupportNoDisplayDriver;
+#ifndef SLEEP_SUPPORT_EMULATOR
+    if (gStatus.ourDrivers != 1) return kSupportNoDisplayDriver;
+#endif
     if (gStatus.genericDrivers > 1) return kSupportOtherSecondDisplay;
     generic = gStatus.genericDrivers ? Check(gGenericCode, kGenericVideo, COUNT(kGenericVideo)) : 2;
     if (generic == 0) return kSupportOtherSecondDisplay;
