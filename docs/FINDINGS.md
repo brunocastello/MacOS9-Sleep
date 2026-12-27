@@ -57,7 +57,10 @@ disabled, 0x129 bit 2 asleep.
 **Hardware, DimCheck (2026-12-26):** the ROM with the new ndrv boots, F1/F2 still work.
 - The driver part works: cscSetSync off/on returned noErr, LVDS_GEN_CNTL 000DFFA1 -> 0004FFA1 -> 000DFFA1.
 - The timer part works: timeout 4 (60 s); the display's idle time passed it at 0xE10 ticks and kept growing.
-- Dimming is held back: 0x538 was 1 during the whole run, so (item 1) no CPU plugin was registered. Open: was the
-  Multiprocessing folder installed in this run? If it was, the patched plugin loads or registers wrongly; booting
-  normally (test 1) never proved that it registers.
+- Dimming is held back: 0x538 was 1 during the whole run, so (item 1) no CPU plugin was registered. The user confirms
+  the Multiprocessing folder was installed. Booting normally (test 1) never proved that the plugin registers.
+- MPLibrary (`ncod` 2, 0x45c) loads every file of type 'cpup' and creator 'MACS' in the folder FindFolder gives for
+  'mpxf', and their 'cpup' resources. Our patched file has the right type, creator and code.
+- Core99Plugin compares only the first string of `compatible`; uni-n "uni-north", interrupt-controller
+  "chrp,open-pic" and mac-io "Keylargo" all match the device tree. `plugincheck/` reads all of this on the iBook.
 - Unexplained: the driver's request count read back as 0 although the sync requests reached it.
