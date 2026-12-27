@@ -152,6 +152,15 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    cursor task by hand (6 to 8 times, a finger on the pad) move nothing. So the fault is in what the task reads: the
    cursor record or the device records (ExpandMem + 0x1E0), or the placement routine (0x2054 + 0x390).
    The next SleepLog dumps them and tests one step at a time.
+   **CAUSE FOUND, fourth Sleep Log, 2026-12-27.** The wake replaces every cursor device: the list had four before the sleep,
+   and after it three, all at new addresses, without the trackpad's (002F0920). The Trackpad Driver is not told and goes
+   on moving the old record, in memory already freed. A Magic Mouse paired over Bluetooth works after the wake, as it is
+   set up again. A device made after the wake (TEST 4) moved the cursor at once: asked for 40, 30, moved 94.47, 70.86,
+   the same ratio. So the video driver and the ROM need nothing for this. Who empties the list was not looked up.
+   Fix in MacOS9-Trackpad, branch `sleep-wake`: each report looks for the device in the list (CursorDeviceNextDevice,
+   0x8414, only walks it); if it is gone, a silent notification leads to system task time, where a new one is made.
+   This replaces both earlier attempts there. Not tested on hardware yet.
+   Also seen: the Magic Mouse does not wake the iBook (a key does).
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
    - Reviewed against Linux and mini-9. Test only: a chip that still runs is put on the PCI clock before its PLLs stop
