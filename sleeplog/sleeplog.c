@@ -24,6 +24,7 @@
 #include <Timer.h>
 #include <Memory.h>
 #include "../video/sleeptest.h"
+#include "../sleepsupport/sleepsupport.h"
 #include "tp_shared.h"         /* from MacOS9-Trackpad, MIT */
 
 static char gText[120000];
@@ -92,6 +93,32 @@ static void Pause(UInt32 ticks)
 static void Beeps(int n) { while (n-- > 0) { SysBeep(10); Pause(40); } }
 
 static SleepReport gReport;
+static UsbWakeReport gUsb;
+
+static void Support(void)
+{
+    long value = 0;
+    const SupportStatus *s;
+    if (Gestalt(kSupportSelector, &value) != noErr || (s = (const SupportStatus *)value)->magic != kSupportMagic) { Put("Sleep Support is not there\r"); return; }
+    Put("Sleep Support on "); Put(s->model); Put("\r");
+    Item("  state (64 is ready)", (UInt32)s->state);
+    Item("  plugin", s->plugin);
+    Item("  its code", s->pluginCode);
+    Item("  words changed", (UInt32)s->words);
+    Item("  our screen driver", (UInt32)s->ourDrivers);
+    Item("  generic screen drivers", (UInt32)s->genericDrivers);
+    Item("  hold before", s->holdBefore);
+    Item("  hold after", s->holdAfter);
+    Item("  hold now", *(volatile UInt32 *)(*(volatile UInt32 *)0xD18 + 0x538));
+    Item("  Ethernet", (UInt32)s->ethernet);
+    Item("  asked", s->requests);
+    Item("  slept", s->demands);
+    Item("  woke", s->wakes);
+    Item("  its memory", s->here);
+    Item("  system heap from", s->zoneFrom);
+    Item("  system heap to", s->zoneTo);
+    if (s->usb) s->usb(false, &gUsb);
+}
 static ConstStr255Param gVerdict = "\pClick or press a key to quit.";
 
 static Boolean Look(void)
@@ -99,6 +126,7 @@ static Boolean Look(void)
     int i;
     OSErr err = Call(false, kSleepReportCode, &gReport);
     Item("driver's report: error", (UInt32)(long)err);
+    Support();
     if (err != noErr) return false;
     Item("power handler: error", (UInt32)gReport.handlerError);
     Item("display handlers behind ours", (UInt32)gReport.behind);
@@ -112,25 +140,25 @@ static Boolean Look(void)
     Item("sleeps", gReport.sleeps);
     Item("wakes", gReport.wakes);
     Item("card lost its power", gReport.lost);
-    Item("NEC lost its settings", gReport.usb.lost);
-    Item("NEC set up again", gReport.usb.restored);
+    Item("NEC lost its settings", gUsb.lost);
+    Item("NEC set up again", gUsb.restored);
     Item("memory table: words", (UInt32)gReport.tableCount);
     for (i = 0; i < 8; i++) Item("  ", gReport.table[i]);
     Put("card's PCI settings\r");
     for (i = 0; i < 16; i++) Item("  ", gReport.config[i]);
-    Item("power handlers", (UInt32)gReport.usb.handlers);
-    for (i = 0; i < gReport.usb.handlers && i < 32; i++) {
-        Bytes(gReport.usb.entry[i].type, 15);
-        Item("  id", gReport.usb.entry[i].id);
-        Item("    flags", gReport.usb.entry[i].flags);
-        Item("    priority", gReport.usb.entry[i].priority);
+    Item("power handlers", (UInt32)gUsb.handlers);
+    for (i = 0; i < gUsb.handlers && i < 32; i++) {
+        Bytes(gUsb.entry[i].type, 15);
+        Item("  id", gUsb.entry[i].id);
+        Item("    flags", gUsb.entry[i].flags);
+        Item("    priority", gUsb.entry[i].priority);
     }
-    Item("USB controllers", (UInt32)gReport.usb.controllers);
-    Item("  with a clock that stops", (UInt32)gReport.usb.clockCleared);
-    Item("  with that already undone", (UInt32)gReport.usb.clockWasClear);
-    Item("  NEC", (UInt32)gReport.usb.wrapped);
+    Item("USB controllers", (UInt32)gUsb.controllers);
+    Item("  with a clock that stops", (UInt32)gUsb.clockCleared);
+    Item("  with that already undone", (UInt32)gUsb.clockWasClear);
+    Item("  NEC", (UInt32)gUsb.wrapped);
     {
-        const UsbWakeSeen *s = &gReport.usb.seen;
+        const UsbWakeSeen *s = &gUsb.seen;
         int k;
         Put("USB, last sleep\r");
         Item("  CPU hook", (UInt32)s->cpuHook);

@@ -1,7 +1,7 @@
 /* Video driver for the ATI Mobility Radeon 9550 (ATY,M12) of the 12" iBook G4 mid 2005, Mac OS 9.
  * The panel's own resolution and three smaller ones that the card's scaler stretches over it; each in 256,
  * thousands and millions. The panel's timings are never touched.
- * Sleep: radeonwake.c (GPL) and usbwake.c (ISC), both NOT TESTED in a real sleep yet.
+ * Sleep: radeonwake.c (GPL). The rest of it is the extension Sleep Support.
  * Written with the help of Claude (Anthropic). */
 #include <VideoServices.h>
 #include <Video.h>
@@ -622,10 +622,8 @@ static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *no
         for (i = 0; i < gBehindCount; i++) gBehind[i].slept = false;
         g.wantInterrupts = g.interrupts;
         MakeRoom();
-        UsbWakePrepare(true, NULL);
         return original ? original(message, param, refCon, node) : noErr;
     case kSleepDemand:
-        UsbWakePrepare(true, NULL);
         if (original) err = original(message, param, refCon, node);
         if (me >= 0) gBehind[me].slept = true;
         for (i = 0; i < gBehindCount && gBehind[i].slept; i++) {}
@@ -694,7 +692,6 @@ static OSStatus Report(SleepReport *r)
     r->timerError = (UInt32)g.timerError;
     r->revived = g.revived;
     r->offAtWake = g.offAtWake;
-    UsbWakePrepare(false, &r->usb);
     r->behind = gBehindCount;
     for (i = 0; i < kMaxHandlers; i++) {
         UInt32 proc = i < gBehindCount ? (UInt32)gBehind[i].original : 0;

@@ -1,7 +1,7 @@
 /* see usbwake.c */
 #include <MacTypes.h>
 typedef struct {                            /* the last sleep: what was armed, and who asked for the wake */
-    long cpuHook;                           /* 1, 2 found (in the system heap, elsewhere), -1 not found, 0 not looked for */
+    long cpuHook;                           /* 1, 2, 3 found (in the system heap, elsewhere, where we were told), -1 not found, 0 not looked for */
     UInt32 fcr3Before, fcr3After, ownControl, ownStatus, ownBefore[2], ownAfter[2];
     struct { UInt32 power, status, before[4], after[4]; } nec[4];
 } UsbWakeSeen;
@@ -14,4 +14,6 @@ typedef struct {
     UsbWakeSeen seen;
 } UsbWakeReport;
 /* Finds the USB controllers' power handlers. apply: also makes them ready for a sleep; harmless to repeat. */
+/* Where via-pmu-99's data is, if known: saves the search through all memory. */
+void UsbWakePlugin(UInt32 data);
 void UsbWakePrepare(Boolean apply, UsbWakeReport *report);

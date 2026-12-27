@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(SleepSupportLoader C)
+
+# 68K: configure this directory with the m68k Retro68 toolchain. The result is the INIT resource (see ../CMakeLists.txt).
+add_executable(Loader loader.c)
+set_target_properties(Loader PROPERTIES OUTPUT_NAME Loader.flt LINK_FLAGS -Wl,--mac-flat)
