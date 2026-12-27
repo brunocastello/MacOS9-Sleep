@@ -121,3 +121,12 @@ window stays), so from snowy.c filling the screen with gray when it found no mem
 - The palette registers serve both outputs (DAC_CNTL2 bit 5): each driver now selects its own first. With a monitor connected the panel's colours went to the monitor before.
 - Byte swapping: the panel uses SURFACE_CNTL, the second output a surface region with its own swapping, so both depths are independent.
 - Sleep: both drivers save and restore their picture; Sleep Support calls the second one too. Not testable in QEMU, like all of the above except the installing.
+
+**Monitor Support 1.0d3 + Sleep Support 1.0d4 on the iBook (2026-12-27): PASSED.** The startup window stays. The external monitor runs 1920x1080 in thousands from our driver
+(CRTC2 00EF0112/04370464, P2PLL 0C/10084, GRPH2_BUFFER 20483C3C, region 0 = 035000F0), although it gives no EDID. The chosen resolution comes back after a restart.
+A sleep with both screens came back well. Open, both seen by the user:
+1. The colours of the startup window change while extensions load ("the colour depth changes"). Not looked at. First suspect: at the takeover the extension hands the generic
+   driver's gamma table to ours and loads the palette, which Open Firmware had set otherwise; compare the palette (PALETTE_INDEX/DATA) before and after,
+   and what depth/gamma the Display Manager sets later (Diag records of snowy.c).
+2. After one sleep the sound volume came back loud, and went to the set value only when the Sound panel was opened. Same fault as in FINDINGS.md "The volume after a wake",
+   believed fixed in Sound Support (branch sleep-volume of MacOS9-Audio); SoundCheck's "Check Log" lists what set the volume.
