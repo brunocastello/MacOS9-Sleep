@@ -70,3 +70,17 @@ screen driver holds no GPL code and no power handler. The two meet through `vide
 backlight's "ATY," only. That ROM needs 1.0d3: with 1.0d2 nothing would start the chip again after a sleep. The other way round,
 1.0d3 on the older ROM refuses to sleep (state 11). WakeTest is gone (git history has it).
 
+**1.0d3 PASSED on the iBook (2026-12-27):** the chip lost its power and was started again by the extension; way back 19.0 s.
+
+## Monitor Support: what is known (2026-12-27)
+
+- **An extension can replace the running screen driver.** `monitorprobe/` in QEMU, with the iBook's original ROM drivers: while extensions load,
+  `ReplaceDriverWithFragment` (DriverLoaderLib) returned 0 for the main display's driver, its entry point became the new one, it
+  answered cscGetCurMode with the same mode, base and resolution, and the Mac went on to the desktop. There it was the same driver
+  as before, loaded from the extension; on the iBook ours takes over from the ROM's generic one.
+- To find out on the way: does the picture survive our driver's change from tiled to plain rows at that moment; do the saved colours and
+  resolution come back, as the system read them while only the generic driver was there.
+- The light driver looks for the screen with "NVDA" once, early. Its copy in the Name Registry can be corrected in memory and put in
+  place of the running one with the same call, without carrying Apple's code. Not tried.
+- The phantom display: nothing about it was tried. The user still looks for the video adapter.
+
