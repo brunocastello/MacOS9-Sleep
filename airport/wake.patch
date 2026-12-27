@@ -1,4 +1,4 @@
-From 76df2a0ce957aa11b72ad3b6da6039c1c8ec5884 Mon Sep 17 00:00:00 2001
+From f887f52d472b111b09a1b186dca978fcabcf8afc Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Bruno=20Castell=C3=B3?=
  <23453202+brunocastello@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 15:16:21 -0300
@@ -10,11 +10,11 @@ twice, 1.7 s each: to pick a network, and 5 s after the join for the network lis
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- probe/ap_shim.c | 26 +++++++++++++++++++++++---
- 1 file changed, 23 insertions(+), 3 deletions(-)
+ probe/ap_shim.c | 34 +++++++++++++++++++++++++++++++---
+ 1 file changed, 31 insertions(+), 3 deletions(-)
 
 diff --git a/probe/ap_shim.c b/probe/ap_shim.c
-index c3ee660..55e9f2d 100644
+index c3ee660..18bd620 100644
 --- a/probe/ap_shim.c
 +++ b/probe/ap_shim.c
 @@ -269,7 +269,7 @@ static OSStatus gShimMapErr = 1;             /* 1 = never attempted, so it can b
@@ -50,21 +50,36 @@ index c3ee660..55e9f2d 100644
      gApLife->unloadQopens = qopens; gApLife->unloadQcloses = qcloses;
      gApLife->unloadQuiesce = 0; gApLife->unloadDmaFreed = 0;   /* ApOtmHalClose writes these next */
  }
-@@ -6291,8 +6294,22 @@ static int ApShimBootTarget(void)
+@@ -6277,6 +6280,7 @@ static void ApShimSetTargetSsidOnly(int k)
+ /* Boot (and command) target selection: load the file, scan, choose the best known network in range. Returns
+  * 1 and sets the target, or 0 (nothing known is reachable). Task level; the receive interrupt is not armed
+  * at boot, so ApScanSweep owns the ring. */
++#define AP_WAKE_DWELLS 5u                  /* x AP_SCAN_DWELL_MS, at most, on the last channel */
+ static int ApShimBootTarget(void)
+ {
+     int k = -1, s = -1, sel;
+@@ -6291,8 +6295,29 @@ static int ApShimBootTarget(void)
      haveWin = (ExpMgrConfigReadLong(&gBus.node, (LogicalAddress)SSB_BAR0_WIN, &win) == noErr);
      sel = (SsbSelectCore(&gBus, (UInt32)gShimIdx80211) == noErr);
      if(sel){
 -        (void)ApScanSweep();
 -        k = ApKnownPickJoinItems(&gKnownDb, gScanTab.e, gScanTab.n, &s);
 +        /* A wake is a new load of this driver, and the Finder waits for it: the channel the last copy was joined
-+         * on is listened to first (0.12 s), and only if no known network answers there, all of them (1.7 s). */
++         * on is listened to first, and only if no known network answers there, all of them (1.7 s). One dwell is
++         * barely more than a beacon interval and can miss it: up to AP_WAKE_DWELLS, stopping at the first hit. */
 +        UInt32 last = gApLife ? gApLife->lastChannel : 0;
 +        if(last >= AP_SCAN_CHAN_LO && last <= AP_SCAN_CHAN_HI){
++            UInt32 tries = 0, frames = 0;
 +            ApScanMergeBegin(&gScanTab);
-+            (void)ApScanListenChannel((UInt8)last, AP_SCAN_DWELL_MS);
-+            ApScanMergeEnd(&gScanTab, kApScanAgeSweeps);
-+            ApScanSort(&gScanTab);
-+            k = ApKnownPickJoinItems(&gKnownDb, gScanTab.e, gScanTab.n, &s);
++            while(tries < AP_WAKE_DWELLS && (k < 0 || s < 0)){
++                frames += ApScanListenChannel((UInt8)last, AP_SCAN_DWELL_MS);
++                ApScanSort(&gScanTab);
++                k = ApKnownPickJoinItems(&gKnownDb, gScanTab.e, gScanTab.n, &s);
++                tries++;
++            }
++            Say1("  [wake] last channel                = ", (unsigned long)last);
++            Say1("  [wake] dwells on it                = ", (unsigned long)tries);
++            Say1("  [wake] management frames heard     = ", (unsigned long)frames);
 +            Say((k >= 0 && s >= 0) ? "  [wake] a known network is still on the last channel -- no full scan"
 +                                   : "  [wake] no known network on the last channel -- scanning them all");
 +        }
@@ -75,7 +90,7 @@ index c3ee660..55e9f2d 100644
          if(k >= 0 && s >= 0){ ApShimSetTargetFromKnown(k, s); SwitchChannel(gShimChannel); }
      }
      if(haveWin) (void)ExpMgrConfigWriteLong(&gBus.node, (LogicalAddress)SSB_BAR0_WIN, win);
-@@ -6927,6 +6944,9 @@ static void ApLinkStart(int joined)
+@@ -6927,6 +6952,9 @@ static void ApLinkStart(int joined)
      gLinkStop = 0;
      ApLinkInit(&gLink, joined, gLinkTick, gLinkKickSeq);
      ApStatPublish();                      /* k205: before the flag goes up, so the first beacon has a block */
