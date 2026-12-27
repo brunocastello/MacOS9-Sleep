@@ -54,4 +54,10 @@ Not excluded: the timer never expires (`CheckDimTimer` 0x8898). `dimcheck/` read
 0x188 last display activity, 0x190 timeout (units of 900 ticks), 0x538 "software still running", 0x194 dimming
 disabled, 0x129 bit 2 asleep.
 
-Built as test file sleep-dim-test-1 (ROM with the new ndrv, and DimCheck): not run on the iBook yet.
+**Hardware, DimCheck (2026-12-26):** the ROM with the new ndrv boots, F1/F2 still work.
+- The driver part works: cscSetSync off/on returned noErr, LVDS_GEN_CNTL 000DFFA1 -> 0004FFA1 -> 000DFFA1.
+- The timer part works: timeout 4 (60 s); the display's idle time passed it at 0xE10 ticks and kept growing.
+- Dimming is held back: 0x538 was 1 during the whole run, so (item 1) no CPU plugin was registered. Open: was the
+  Multiprocessing folder installed in this run? If it was, the patched plugin loads or registers wrongly; booting
+  normally (test 1) never proved that it registers.
+- Unexplained: the driver's request count read back as 0 although the sync requests reached it.
