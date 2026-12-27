@@ -1,10 +1,10 @@
-# BTCheck, the log program of the Bluetooth stack, for the driver in use on the iBook. By hand, or when this file changes.
-name: btcheck
+# The Bluetooth driver of MacOS9-Bluetooth with bluetooth/sleep.patch, and BTCheck, its log program, to match.
+name: bluetooth
 
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/btcheck.yml]
+    paths: [.github/workflows/bluetooth.yml, 'bluetooth/**']
 
 permissions:
   contents: read
@@ -29,6 +29,13 @@ jobs:
           ref: 8634a2cfa78cc28811d4360b9f263c49ab740837
           path: bt
 
+      - name: The sleep patch
+        run: |
+          cd bt
+          git apply ../bluetooth/sleep.patch
+          sed -i -E "s/\"OS 9 Bluetooth ([0-9.]+)\"/\"OS 9 Bluetooth \1 sleep ${GITHUB_SHA::7}\"/" bt_probe.r
+          grep -q "sleep ${GITHUB_SHA::7}" bt_probe.r
+
       # kept between builds: the archive is slow
       - uses: actions/cache@v4
         with:
@@ -52,9 +59,15 @@ jobs:
             -e INTERFACESFILE=/tmp/mpw/MPW-GM.img.bin \
             "$RETRO68_IMAGE" bash -euxc '
               tc=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
-              cmake -S bt/bt-check -B /tmp/build -DCMAKE_TOOLCHAIN_FILE="$tc"
-              cmake --build /tmp/build -j4
-              cp /tmp/build/BTCheck*.bin out/
+              one() {
+                cmake -S "$1" -B "/tmp/$2" -DCMAKE_TOOLCHAIN_FILE="$tc"
+                cmake --build "/tmp/$2" -j2
+              }
+              one bt/bt-check check & p1=$!
+              one bt driver & p2=$!
+              wait $p1; wait $p2
+              cp /tmp/check/BTCheck*.bin out/
+              cp /tmp/driver/USBBluetoothSupport-v[0-9]*[0-9].bin out/USB-Bluetooth-Support.bin
               chmod a+r out/*.bin
             '
           ls -l out
@@ -62,6 +75,6 @@ jobs:
       # MacBinary file: decode with StuffIt Expander on Mac OS 9.
       - uses: actions/upload-artifact@v4
         with:
-          name: btcheck-${{ github.sha }}
+          name: bluetooth-${{ github.sha }}
           path: out/*
           if-no-files-found: error

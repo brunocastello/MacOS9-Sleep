@@ -21,6 +21,8 @@
 #include <DriverServices.h>
 #include <Power.h>
 #include <Processes.h>
+#include <Timer.h>
+#include <Memory.h>
 #include "../video/sleeptest.h"
 #include "tp_shared.h"         /* from MacOS9-Trackpad, MIT */
 
@@ -261,6 +263,103 @@ static void Number(const char *what, UInt32 v)
     do s[--i] = (char)('0' + v % 10); while ((v /= 10) != 0);
     Put(what); Put(" "); Put(s + i);
 }
+/* What the Mac is busy with until the programs run again: a Time Manager task looks at the stack it interrupted, four
+ * times a second. The return addresses in it are found later, on another Mac, with the code around them from here. */
+#define kPhotos 120
+#define kPhotoWords 512
+#define kPlaces 1500
+#define kPlaceBytes 48
+typedef struct { UInt32 ms, sp; char program[8]; UInt32 stack[kPhotoWords]; } Photo;
+typedef struct { UInt32 at; UInt8 code[kPlaceBytes]; } Place;
+static Photo *gPhoto;
+static volatile long gPhotoCount;
+static volatile Boolean gPhotoStop;
+static TMTask gCamera;
+
+static pascal void Camera(TMTaskPtr task)
+{
+    UInt32 sp, k;
+    __asm__ volatile("mr %0,1" : "=r"(sp));
+    if (gPhotoStop) return;
+    if (gWoke && gPhotoCount < kPhotos) {
+        Photo *p = &gPhoto[gPhotoCount];
+        p->ms = Since(gFirst, UpTime());
+        p->sp = sp;
+        for (k = 0; k < 8; k++) p->program[k] = *(const char *)(0x910 + k);
+        for (k = 0; k < kPhotoWords; k++) p->stack[k] = Low4(sp + 4 * k);
+        gPhotoCount++;
+    }
+    PrimeTime((QElemPtr)task, 250);
+}
+static void StartCamera(void)
+{
+    gPhoto = (Photo *)NewPtr(sizeof(Photo) * kPhotos);
+    if (!gPhoto) return;
+    gCamera.tmAddr = NewTimerUPP(Camera);
+    InsTime((QElemPtr)&gCamera);
+    PrimeTime((QElemPtr)&gCamera, 250);
+}
+static void StopCamera(void)
+{
+    if (!gPhoto || gPhotoStop) return;
+    gPhotoStop = true;
+    RmvTime((QElemPtr)&gCamera);
+}
+/* A word of the stack that points behind a call, PowerPC or 68K. */
+static Boolean IsReturn(UInt32 a)
+{
+    UInt32 w;
+    if ((a & 1) || a < 0x4000 || (a >= Low4(0x108) - 64 && a < 0xFFC00000) || a >= 0xFFFFFF00) return false;
+    if (!(a & 3)) {
+        w = Low4(a - 4);
+        if ((w >> 26) == 18 && (w & 1)) return true;                    /* bl */
+        if (w == 0x4E800421 || w == 0x4E800021) return true;            /* bctrl, blrl */
+        w = Low4(a);
+        if (w == 0x80410014) return true;                               /* the reload after a call through glue */
+    }
+    w = *(volatile UInt16 *)(a - 2);
+    if ((w & 0xFFF8) == 0x4E90 || ((w & 0xFF00) == 0x6100 && (w & 0xFF)) || ((w & 0xF000) == 0xA000)) return true;
+    w = *(volatile UInt16 *)(a - 4);
+    if (w == 0x6100 || (w & 0xFFF8) == 0x4EA8 || w == 0x4EBA || w == 0x4EBB) return true;
+    return *(volatile UInt16 *)(a - 6) == 0x4EB9;
+}
+static void SavePhotos(void)
+{
+    static Place *places;
+    long count = 0, i, k, j, n;
+    short vol, file;
+    long dir;
+    FSSpec spec;
+    UInt32 head[4];
+    if (!gPhoto) return;
+    places = (Place *)NewPtr(sizeof(Place) * kPlaces);
+    if (places)
+        for (i = 0; i < gPhotoCount; i++)
+            for (k = 0; k < kPhotoWords && count < kPlaces; k++) {
+                UInt32 a = gPhoto[i].stack[k];
+                if (!IsReturn(a)) continue;
+                for (j = 0; j < count && places[j].at != a; j++) {}
+                if (j < count) continue;
+                places[count].at = a;
+                for (j = 0; j < kPlaceBytes; j++) places[count].code[j] = *(volatile UInt8 *)(a - 32 + j);
+                count++;
+            }
+    if (FindFolder(kOnSystemDisk, kDesktopFolderType, kDontCreateFolder, &vol, &dir) != noErr) return;
+    (void)FSMakeFSSpec(vol, dir, "\pSleep Photos", &spec);
+    (void)FSpDelete(&spec);
+    if (FSpCreate(&spec, 'SlpG', 'phot', smSystemScript) != noErr || FSpOpenDF(&spec, fsWrPerm, &file) != noErr) return;
+    head[0] = 'PHOT'; head[1] = (UInt32)gPhotoCount; head[2] = kPhotoWords; head[3] = (UInt32)count;
+    n = sizeof(head);
+    (void)FSWrite(file, &n, head);
+    n = sizeof(Photo) * gPhotoCount;
+    (void)FSWrite(file, &n, gPhoto);
+    n = sizeof(Place) * count;
+    if (places) (void)FSWrite(file, &n, places);
+    (void)FSClose(file);
+    (void)FlushVol(NULL, vol);
+    Number("photos", (UInt32)gPhotoCount); Number(" places", (UInt32)count); Put("\r");
+}
+
 static OSStatus Timed(UInt32 message, void *param, UInt32 refCon, RegEntryID *node)
 {
     OSStatus err;
@@ -405,12 +504,15 @@ static Boolean Run(void)
         UInt32 t = DiskRead(&err);
         Number("disk read awake took", t); Number(" error", (UInt32)-(long)err); Put("\r");
     }
+    StartCamera();
     TimeThem();
     Say("\pReady. Leave this open and choose Special > Sleep.", "\pA key ends it.");
     while (!gWoke)
-        if (Stop(1)) { LeaveThem(); Put("\rended by a key\r"); return Save(); }
+        if (Stop(1)) { StopCamera(); LeaveThem(); Put("\rended by a key\r"); return Save(); }
+    StopCamera();
     Comeback();
     LeaveThem();
+    SavePhotos();
     (void)Call(false, kSleepReportCode, &gReport);
     if (gReport.sleeps == sleeps) Put("the driver did not see a sleep\r");
     Say("\pAwake. Keep moving the cursor for 12 seconds.", "\pTwo beeps when it is over.");
