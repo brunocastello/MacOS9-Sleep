@@ -1,7 +1,8 @@
 # Plan: from the ROM to extensions
 
 Wanted by the user (2026-12-27): the ROM as close as possible to the unsupported-G4 one; the CPU plugin in the
-Multiprocessing folder; a sleep extension ("Sleep Assistant" proposed) and a video one (name open). Not started, and
+Multiprocessing folder; a sleep extension ("Sleep Assistant" proposed) and a video one. Names must be generic, not "iBook": the user wants the project to cover other Macs without
+official Mac OS 9 support. So the code needs a table per machine and must do nothing on one it does not know. Not started, and
 nothing below marked "to find out" has been tried. Starts only once sleep is stable with the ROM.
 
 | Today in the ROM | Goes to | How |
