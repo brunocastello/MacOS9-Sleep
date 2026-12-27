@@ -37,7 +37,8 @@ target_link_libraries(snowy DriverServicesLib NameRegistryLib VideoServicesLib P
 add_custom_command(OUTPUT snowy.pef COMMAND ${MAKE_PEF} libsnowy.so -o snowy.pef DEPENDS snowy)
 add_custom_target(snowypef ALL DEPENDS snowy.pef)
 
-# the extension Sleep Support: a 68K INIT (built before, see sleepsupport/CMakeLists.txt) that loads this PowerPC part
+# the extension Sleep Support: a 68K INIT (built before, see sleepsupport/CMakeLists.txt) that loads this PowerPC part;
+# tools/mkext.py puts the two together
 foreach(kind "" "Emulator")
     set(lib support${kind})
     add_library(${lib} SHARED sleepsupport/support.c sleepsupport/usbwake.c)
@@ -48,12 +49,6 @@ foreach(kind "" "Emulator")
     set_target_properties(${lib} PROPERTIES
         LINK_FLAGS "-T ${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.lds -Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/sleepsupport/support.exp -Wl,--gc-sections -Wl,--gc-keep-exported")
     target_link_libraries(${lib} InterfaceLib DriverServicesLib NameRegistryLib PCILib)
-    add_custom_command(OUTPUT SleepSupport${kind}.bin
-        COMMAND ${CMAKE_COMMAND} -E make_directory r${kind}
-        COMMAND ${CMAKE_COMMAND} -E copy ${LOADER_DIR}/Loader.flt r${kind}/Loader.flt
-        COMMAND ${MAKE_PEF} lib${lib}.so -o r${kind}/support.pef
-        COMMAND ${REZ} ${REZ_FLAGS} ${CMAKE_CURRENT_SOURCE_DIR}/sleepsupport/sleepsupport.r -I${REZ_INCLUDE_PATH} -Ir${kind}
-                -o SleepSupport${kind} --cc SleepSupport${kind}.bin -t INIT -c SlpS
-        DEPENDS ${lib} ${CMAKE_CURRENT_SOURCE_DIR}/sleepsupport/sleepsupport.r VERBATIM)
-    add_custom_target(SleepSupportFile${kind} ALL DEPENDS SleepSupport${kind}.bin)
+    add_custom_command(OUTPUT support${kind}.pef COMMAND ${MAKE_PEF} lib${lib}.so -o support${kind}.pef DEPENDS ${lib})
+    add_custom_target(${lib}pef ALL DEPENDS support${kind}.pef)
 endforeach()

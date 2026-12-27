@@ -41,3 +41,5 @@ it in memory; if that proves impossible, drop it (the wake is about 3 s longer, 
 Names decided by the user (2026-12-27): **"Sleep Support"** and **"Monitor Support"**. Monitor Support comes last. It must also remove the
 phantom second display, and enable the second output only when a monitor is really plugged in. The user still has to find the
 video adapter, so that part cannot be tested yet.
+
+"iBook Sound" is to be renamed **"Sound Support"** (user, 2026-12-27). Not done yet; on the Mac the old file has to go when the new one comes.
