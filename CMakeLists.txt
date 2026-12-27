@@ -21,11 +21,15 @@ target_link_libraries(LightLog NameRegistryLib)
 add_application(HoldOwner holdowner/holdowner.c TYPE "APPL" CREATOR "SlpH")
 target_link_libraries(HoldOwner NameRegistryLib)
 
+add_application(WakeTest waketest/waketest.c TYPE "APPL" CREATOR "SlpW")
+target_link_libraries(WakeTest NameRegistryLib)
+
 # the driver as an ndrv: no runtime library, linked as classicvirtio does (video/ndrv.lds, MIT)
-add_library(snowy SHARED video/snowy.c)
+# radeonwake.c is GPL-2.0, so the built driver is too
+add_library(snowy SHARED video/snowy.c video/radeonwake.c video/usbwake.c)
 target_compile_options(snowy PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns)
 set_target_properties(snowy PROPERTIES
     LINK_FLAGS "-T ${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.lds -Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.exp -Wl,--gc-sections -Wl,--gc-keep-exported")
-target_link_libraries(snowy DriverServicesLib NameRegistryLib VideoServicesLib)
+target_link_libraries(snowy DriverServicesLib NameRegistryLib VideoServicesLib PCILib)
 add_custom_command(OUTPUT snowy.pef COMMAND ${MAKE_PEF} libsnowy.so -o snowy.pef DEPENDS snowy)
 add_custom_target(snowypef ALL DEPENDS snowy.pef)

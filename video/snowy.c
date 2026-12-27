@@ -1,6 +1,7 @@
 /* Video driver for the ATI Mobility Radeon 9550 (ATY,M12) of the 12" iBook G4 mid 2005, Mac OS 9.
  * The panel's own resolution and three smaller ones that the card's scaler stretches over it; each in 256,
  * thousands and millions. The panel's timings are never touched.
+ * Sleep: radeonwake.c (GPL) and usbwake.c (ISC), both NOT TESTED in a real sleep yet.
  * Written with the help of Claude (Anthropic). */
 #include <VideoServices.h>
 #include <Video.h>
@@ -10,7 +11,10 @@
 #include <NameRegistry.h>
 #include <Devices.h>
 #include <Errors.h>
+#include <PCI.h>
+#include <Power.h>
 #include "diag.h"
+#include "sleeptest.h"
 
 #define CRTC_GEN_CNTL   0x0050
 #define PALETTE_INDEX   0x00B0
@@ -58,6 +62,15 @@ static struct {
     volatile long frames;
     Boolean gray;
     Boolean dark;                           /* the Power Manager has the display asleep */
+    /* a sleep of the whole Mac */
+    RegEntryID card;                        /* the display node's parent: the PCI function */
+    volatile Boolean asleep;                /* the card may be without power: nothing may touch it */
+    Boolean configSaved, pictureSaved, lightWaits;
+    UInt32 config[16], table[64], tableCount;
+    UInt32 waitingLight[3];
+    UInt32 *picture;                        /* the screen's contents during the sleep */
+    UInt32 sleeps, wakes, lost, configWritten;
+    long handlerError;
 } g;
 
 static Diag gDiag;
@@ -199,7 +212,7 @@ static OSStatus Tick(void *p1, void *p2)
     (void)p1; (void)p2;
     if (!g.running) return noErr;
     g.frames++;
-    if (g.interrupts && g.vbl) (void)VSLDoInterruptService(g.vbl);
+    if (g.interrupts && g.vbl && !g.asleep) (void)VSLDoInterruptService(g.vbl);
     Schedule();
     return noErr;
 }
@@ -228,6 +241,9 @@ static OSStatus FindCard(void)
             if (reg == 0x18 && length >= 0x1000) g.regs = (volatile UInt8 *)mapped[i];
         }
         if (g.regs && g.memory) err = noErr;
+        size = sizeof(g.table);
+        g.tableCount = RegistryPropertyGet(&entry, "ATY,MRT", g.table, &size) == noErr ? size / 4 : 0;
+        if (RegistryEntryIDInit(&g.card) != noErr || RegistryEntryIDCopy(&entry, &g.card) != noErr) err = paramErr;
     }
     (void)RegistryEntryIterateDispose(&cookie);
     return err;
@@ -275,6 +291,7 @@ static OSStatus InitVideo(const RegEntryID *node)
     return noErr;
 }
 
+static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *node);
 static OSStatus OpenVideo(void)
 {
     if (g.running) return noErr;
@@ -282,6 +299,7 @@ static OSStatus OpenVideo(void)
     if (VSLNewInterruptService(&g.node, kVBLInterruptServiceType, &g.vbl) != noErr) g.vbl = 0;
     g.running = g.interrupts = true;
     Schedule();
+    g.handlerError = AddDevicePowerHandler(&g.node, Power, 0, "display");
     return noErr;
 }
 
@@ -293,6 +311,7 @@ static OSStatus CloseVideo(void)
     (void)CancelTimer(g.timer, &remaining);
     if (g.vbl) (void)VSLDisposeInterruptService(g.vbl);
     g.vbl = 0;
+    if (g.handlerError == noErr) (void)RemoveDevicePowerHandler(&g.node);
     RestoreTiling();
     return noErr;
 }
@@ -430,11 +449,153 @@ static OSStatus SetSync(const VDSyncInfoRec *s)
     return noErr;
 }
 
+/* ---- the whole Mac's sleep ---- */
+static long PictureWords(long depth) { return RowBytes(depth) / 4 * g.height; }
+static void MakeRoom(void)
+{
+    if (!g.picture) g.picture = PoolAllocateResident((ByteCount)PictureWords(32) * 4, false);
+}
+
+static void GoToSleep(void)
+{
+    volatile UInt32 *from = (volatile UInt32 *)Base();
+    long i, n = PictureWords(g.depth);
+    if (g.asleep) return;
+    g.asleep = true;
+    g.lightWaits = false;
+    g.sleeps++;
+    MakeRoom();
+    g.pictureSaved = g.picture != 0;
+    if (g.pictureSaved) for (i = 0; i < n; i++) g.picture[i] = from[i];
+    g.configSaved = true;
+    for (i = 0; i < 16; i++)
+        if (ExpMgrConfigReadLong(&g.card, (LogicalAddress)(i * 4), &g.config[i]) != noErr) g.configSaved = false;
+    RadeonSleep(g.regs);
+}
+
+/* The PCI settings first: until they are back the card does not answer, and touching it would hang the Mac.
+ * On any doubt the card is left alone: the screen stays dark, the Mac goes on. */
+static Boolean ConfigBack(void)
+{
+    static const UInt8 order[] = { 3, 4, 5, 6, 7, 8, 9, 12, 13, 15, 1 };
+    UInt32 v = 0;
+    int k;
+    g.configWritten = 0;
+    if (!g.configSaved || ExpMgrConfigReadLong(&g.card, (LogicalAddress)0, &v) != noErr || v != g.config[0]) return false;
+    for (k = 0; k < (int)sizeof(order); k++) {
+        int i = order[k];
+        UInt32 mask = i == 1 || i == 3 ? 0xFFFF : 0xFFFFFFFF;       /* not the status bits, not the self-test */
+        if (ExpMgrConfigReadLong(&g.card, (LogicalAddress)(i * 4), &v) != noErr) return false;
+        if ((v & mask) == (g.config[i] & mask)) continue;
+        if (ExpMgrConfigWriteLong(&g.card, (LogicalAddress)(i * 4), g.config[i] & mask) != noErr) return false;
+        g.configWritten++;
+    }
+    if (ExpMgrConfigReadLong(&g.card, (LogicalAddress)4, &v) != noErr || !(v & 2)) return false;
+    for (k = 4; k <= 6; k++)
+        if (ExpMgrConfigReadLong(&g.card, (LogicalAddress)(k * 4), &v) != noErr || v != g.config[k]) return false;
+    return true;
+}
+
+static Boolean WakeUp(Boolean restart)
+{
+    volatile UInt32 *to = (volatile UInt32 *)Base();
+    long i, n = PictureWords(g.depth);
+    Boolean lost;
+    UInt32 v;
+    if (!g.asleep || !ConfigBack()) return false;
+    lost = RadeonLostPower();
+    if (lost) g.lost++;
+    lost = lost || restart;
+    if (!RadeonWake(g.memory, g.table, (int)g.tableCount, lost)) return false;
+    if (lost) {
+        if (g.pictureSaved) for (i = 0; i < n; i++) to[i] = g.picture[i];
+        else FillGray(g.depth);
+        __asm__ volatile("eieio");
+        LoadPalette();
+    }
+    RadeonLight();
+    g.asleep = false;
+    v = Reg(LVDS_GEN_CNTL);
+    SetReg(LVDS_GEN_CNTL, g.dark ? v & ~(kLightPulse | kLightOn) : v | kLightPulse | kLightOn);
+    if (g.lightWaits) SetLight((const PanelLight *)g.waitingLight);
+    g.wakes++;
+    return true;
+}
+
+static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *node)
+{
+    (void)param; (void)refCon; (void)node;
+    switch (message) {
+    case kSleepRequest:                     /* everyone is asked before anyone sleeps */
+        MakeRoom();
+        UsbWakePrepare(true, NULL);
+        return noErr;
+    case kSleepDemand:
+        UsbWakePrepare(true, NULL);
+        GoToSleep();
+        return noErr;
+    case kSleepWakeUp:
+        (void)WakeUp(false);
+        return noErr;
+    case kSleepRevoke:
+        return noErr;
+    default:
+        return kPowerMgtMessageNotHandled;
+    }
+}
+
+/* While the card sleeps, requests are remembered or let go; none may reach it. */
+static OSStatus WhileAsleep(short code, const void *p)
+{
+    if (code == cscPanelLight && p) {
+        g.waitingLight[0] = ((const UInt32 *)p)[0];
+        g.waitingLight[1] = ((const UInt32 *)p)[1];
+        g.lightWaits = true;
+    } else if (code == cscSetPowerState && p) {
+        g.dark = ((const VDPowerStateRec *)p)->powerState != kAVPowerOn;
+    } else if (code == cscSetMode || code == cscSwitchMode) {
+        return controlErr;
+    }
+    return noErr;
+}
+
+static OSStatus Cycle(SleepCycle *c)
+{
+    if (!c || g.asleep) return paramErr;
+    GoToSleep();
+    (void)DelayForHardware(DurationToAbsolute(500 * durationMillisecond));
+    c->woke = WakeUp(c->restart != 0);
+    c->pictureKept = g.pictureSaved;
+    c->configRead = g.configSaved;
+    c->configWritten = g.configWritten;
+    c->different = c->woke ? RadeonCompare(c->first, kDifferences) : -1;
+    return noErr;
+}
+
+static OSStatus Report(SleepReport *r)
+{
+    int i;
+    if (!r) return paramErr;
+    r->handlerError = g.handlerError;
+    r->tableCount = (long)g.tableCount;
+    for (i = 0; i < 8; i++) r->table[i] = g.table[i];
+    for (i = 0; i < 16; i++)
+        if (ExpMgrConfigReadLong(&g.card, (LogicalAddress)(i * 4), &r->config[i]) != noErr) r->config[i] = 0xEEEEEEEE;
+    r->sleeps = g.sleeps;
+    r->wakes = g.wakes;
+    r->lost = g.lost;
+    UsbWakePrepare(false, &r->usb);
+    return noErr;
+}
+
 /* ---- Control and Status ---- */
 static OSStatus DoControl(short code, void *p)
 {
     Note(code, p);
+    if (g.asleep) return WhileAsleep(code, p);
     switch (code) {
+    case kSleepCycleCode:
+        return Cycle(p);
     case cscKillIO:
         return noErr;
     case cscSetMode: {
@@ -496,8 +657,11 @@ static OSStatus DoControl(short code, void *p)
 static OSStatus DoStatus(short code, void *p)
 {
     switch (code) {
+    case kSleepReportCode:
+        return g.asleep ? statusErr : Report(p);
     case kDiagCode: {
         Diag *to = *(Diag **)&p;
+        if (g.asleep) return statusErr;
         gDiag.genControl = Reg(CRTC_GEN_CNTL);
         gDiag.surfaceControl = Reg(SURFACE_CNTL);
         gDiag.offsetControl = Reg(CRTC_OFFSET_CNTL);
