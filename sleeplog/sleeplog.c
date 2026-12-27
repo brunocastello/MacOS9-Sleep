@@ -124,6 +124,22 @@ static Boolean Look(void)
     Item("  with a clock that stops", (UInt32)gReport.usb.clockCleared);
     Item("  with that already undone", (UInt32)gReport.usb.clockWasClear);
     Item("  NEC", (UInt32)gReport.usb.wrapped);
+    {
+        const UsbWakeSeen *s = &gReport.usb.seen;
+        int k;
+        Put("USB, last sleep\r");
+        Item("  CPU hook", (UInt32)s->cpuHook);
+        Item("  FCR3 going to sleep", s->fcr3Before);
+        Item("  FCR3 at wake", s->fcr3After);
+        Item("  Intrepid control", s->ownControl);
+        Item("  Intrepid status at wake", s->ownStatus);
+        for (k = 0; k < 2; k++) { Item("  Intrepid port before", s->ownBefore[k]); Item("    after", s->ownAfter[k]); }
+        for (i = 0; i < 2; i++) {
+            Item("  NEC power word at wake", s->nec[i].power);
+            Item("    status at wake", s->nec[i].status);
+            for (k = 0; k < 4; k++) { Item("    port before", s->nec[i].before[k]); Item("      after", s->nec[i].after[k]); }
+        }
+    }
     return gReport.tableCount >= 2;
 }
 
@@ -180,12 +196,6 @@ static void Dump(const char *what, UInt32 a, int n)
     if (!Good(a)) return;
     for (; n > 0; n -= 32, a += 32) { Put("    "); Hex((const volatile UInt8 *)a, n < 32 ? n : 32); }
 }
-static CursorDevicePtr PadDevice(void)
-{
-    long value = 0;
-    if (Gestalt(kTpSelector, &value) != noErr || ((const TpBlock *)value)->magic != kTpMagic) return NULL;
-    return (CursorDevicePtr)((const TpBlock *)value)->cursor;
-}
 static void Records(void)
 {
     UInt32 g = Low4(0x2B6), d;
@@ -206,43 +216,6 @@ static void Records(void)
         Item("  display flags", (UInt32)(unsigned short)(**gd).gdFlags);
         Put("    rectangle "); Hex((const volatile UInt8 *)&(**gd).gdRect, 8);
     }
-}
-
-/* One step of the way at a time. They stop as soon as the finger moves the cursor again. */
-static CursorDevicePtr gNew;
-static void Test(int n)
-{
-    CursorDevicePtr pad = PadDevice();
-    OSErr err = noErr;
-    if (n == 1 && pad) {
-        Put("TEST 1: CursorDeviceMove, the trackpad's device\r");
-        err = CursorDeviceMove(pad, 40, 30);
-    } else if (n == 2 && pad) {
-        Put("TEST 2: acceleration set again\r");
-        err = CursorDeviceSetAcceleration(pad, 0x00010000);
-    } else if (n == 3 && pad) {
-        Put("TEST 3: CursorDeviceMoveTo\r");
-        err = CursorDeviceMoveTo(pad, 300, 200);
-    } else if (n == 4) {
-        Put("TEST 4: a new device\r");
-        err = CursorDeviceNewDevice(&gNew);
-        if (err != noErr) gNew = NULL;
-        else {
-            (void)CursorDeviceSetAcceleration(gNew, 0x00010000);
-            (void)CursorDeviceUnitsPerInch(gNew, (Fixed)200 << 16);
-            err = CursorDeviceMove(gNew, 40, 30);
-        }
-    } else if (n == 5) {
-        Put("TEST 5: position written by hand\r");
-        Low4(0x828) = 0x00C80190;
-        Low4(0x82C) = 0x00C80190;
-        *(volatile UInt8 *)0x8CE = 1;
-    }
-    Item("  error", (UInt32)(long)err);
-    Records();
-    (void)Stop(6);
-    Put("a moment later\r");
-    Records();
 }
 
 static void Sample(void)
@@ -279,23 +252,18 @@ static Boolean Run(void)
     do {
         if (Stop(60)) { Put("\rended by a key\r"); return Save(); }
     } while (Call(false, kSleepReportCode, &gReport) != noErr || gReport.sleeps == sleeps || gReport.wakes != gReport.sleeps);
-    Say("\pAwake. Keep moving the cursor for 30 seconds.", "\pTwo beeps when it is over.");
+    Say("\pAwake. Keep moving the cursor for 12 seconds.", "\pTwo beeps when it is over.");
     Put("\rafter\r");
-    for (i = 0; i < 24; i++) {
-        if (i >= 4 && i < 19 && i % 3 == 1 && !moved) {
-            Test(i / 3);
-            (void)Save();
-        }
+    for (i = 0; i < 12; i++) {
         still = Low4(0x828);
         Sample();
         if (i == 0 || i == 3) Records();
-        if (i == 0 || i == 3) (void)Save();             /* before the tests */
+        if (i == 0 || i == 3) (void)Save();             /* a freeze must not take it away */
         (void)Stop(60);
         if (Low4(0x828) != still) moved++;              /* the finger alone did it */
     }
     Item("seconds in which the finger moved the cursor", (UInt32)moved);
     Records();
-    if (gNew) (void)CursorDeviceDisposeDevice(gNew);
     (void)Look();
     Beeps(2);
     return Save();
