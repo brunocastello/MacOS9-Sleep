@@ -233,6 +233,9 @@ static long Start(void)
         Change(gGenericCode, kGenericVideo, COUNT(kGenericVideo));
         if (gStatus.genericOpen && gStatus.holdBefore) gAcknowledge(false);
     }
+#ifdef SLEEP_SUPPORT_EMULATOR
+    L(L(0xD18) + 0x344) &= ~0x2000UL;       /* QEMU's case is always open, which refuses a sleep before anyone is asked */
+#endif
     gStatus.holdAfter = L(L(0xD18) + 0x538);
     return kSupportReady;
 }
