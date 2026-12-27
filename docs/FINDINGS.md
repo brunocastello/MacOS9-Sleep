@@ -127,6 +127,12 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    handler for both outputs, so ours would never have run. Commit 0bc5011 stands in front of those handlers.
    **ROM for the first real sleep (0bc5011 + patch_sleep.py) delivered in sleep-real-1, no result yet**; .bin sha256
    6c135eeb.... WakeTest first (plugin out) must say READY, then the plugin goes in.
+   **FIRST REAL SLEEP, 2026-12-27 (0bc5011 + patch_sleep.py + plugin): it slept and woke.** Picture, clicks, keyboard and
+   clock came back (window contents and icons a little after the desktop). The cursor did not move, so the Mac had to be
+   restarted. Suspected, not confirmed: the driver's frame timer, which moves the cursor, set itself again at each tick
+   and stopped for good if one was lost. 3ac65dd starts it again at wake and when a Control call finds it stopped.
+   WakeTest before it: our handler stands in front of the system's two (both one routine, in RAM).
+   Delivered in sleep-real-2: that ROM and SleepLog, which stays open over the sleep and samples timer and cursor.
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
    - Reviewed against Linux and mini-9. Test only: a chip that still runs is put on the PCI clock before its PLLs stop
