@@ -13,7 +13,7 @@ typedef OSStatus (*PowerProc)(UInt32 message, void *param, UInt32 refCon, RegEnt
 #define kPowerGlobals 0xD18UL
 #define kMaxHandlers 4
 
-static SleepPartner gPartner;
+static SleepPartner gPartner, gSecond;       /* the panel's driver; the external monitor's, if there is one (magic 0: none) */
 static struct { UInt32 entry; PowerProc original; Boolean slept; } gBehind[kMaxHandlers];
 static int gBehindCount;
 static struct {
@@ -33,6 +33,7 @@ static void GoToSleep(void)
     g.asleep = true;
     g.sleeps++;
     gPartner.leave();
+    if (gSecond.magic) gSecond.leave();
     g.configSaved = true;
     for (i = 0; i < 16; i++)
         if (ExpMgrConfigReadLong(gPartner.card, (LogicalAddress)(i * 4), &g.config[i]) != noErr) g.configSaved = false;
@@ -69,6 +70,7 @@ static void WakeUp(void)
     lost = RadeonLostPower();
     if (lost) g.lost++;
     if (!RadeonWake(gPartner.memory, gPartner.table, (int)gPartner.tableCount, lost)) return;
+    if (gSecond.magic) gSecond.back(lost, 0);
     gPartner.back(lost, RadeonLight());
     g.asleep = false;
     g.wakes++;
@@ -92,7 +94,7 @@ static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *no
         for (i = 0; i < gBehindCount; i++) gBehind[i].slept = false;
         WakeUp();
         err = original ? original(message, param, refCon, node) : noErr;
-        if (!g.asleep) gPartner.settled();
+        if (!g.asleep) { gPartner.settled(); if (gSecond.magic) gSecond.settled(); }
         return err;
     case kSleepRequest:
     case kSleepRevoke:
@@ -132,6 +134,12 @@ Boolean DisplayUse(const SleepPartner *partner)
     gPartner = *partner;
     return true;
 }
+Boolean DisplayUseSecond(const SleepPartner *partner)
+{
+    if (partner->magic != kPartnerMagic || partner->chip != kChipRV350 || partner->regs != gPartner.regs) return false;
+    gSecond = *partner;
+    return true;
+}
 
 void DisplayPrepare(void)
 {
@@ -144,6 +152,7 @@ void DisplayPrepare(void)
     }
     for (i = 0; i < gBehindCount; i++) gBehind[i].slept = false;
     gPartner.ready();
+    if (gSecond.magic) gSecond.ready();
 }
 
 void DisplayGetReport(DisplayReport *r)

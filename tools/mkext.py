@@ -1,7 +1,7 @@
-"""mkext.py LOADER.flt SUPPORT.pef OUT.bin NAME VERSION [DRIVER.pef] : the extension as a MacBinary II file (type INIT, resources only)."""
+"""mkext.py LOADER.flt SUPPORT.pef OUT.bin NAME VERSION [DRIVER.pef ...] : the extension as a MacBinary II file (type INIT, resources only)."""
 import binascii, struct, sys
 loader, pef, out, name, version = sys.argv[1:6]
-driver = [(b'ndrv', 128, 0, open(sys.argv[6], 'rb').read())] if len(sys.argv) > 6 else []       # Monitor Support
+driver = [(b'ndrv', 128 + i, 0, open(p, 'rb').read()) for i, p in enumerate(sys.argv[6:])]       # Monitor Support
 part_type, creator, about = (b'MonP', b'MonS', ', screen driver for the iBook G4') if driver else \
                             (b'SlpP', b'SlpS', ', sleep for Macs without official Mac OS 9 support')
 code, part = open(loader, 'rb').read(), open(pef, 'rb').read()

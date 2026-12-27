@@ -28,13 +28,19 @@ add_application(SleepLog sleeplog/sleeplog.c sleeplog/sleeplog.r TYPE "APPL" CRE
 target_link_libraries(SleepLog NameRegistryLib /tmp/InterfacesAndLibraries/Libraries/PPCLibraries/CursorDevicesGlue.o)
 
 # the driver as an ndrv: no runtime library, linked as classicvirtio does (video/ndrv.lds, MIT)
-add_library(snowy SHARED video/snowy.c)
-target_compile_options(snowy PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns --param=min-pagesize=0)
-set_target_properties(snowy PROPERTIES
-    LINK_FLAGS "-T ${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.lds -Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.exp -Wl,--gc-sections -Wl,--gc-keep-exported")
-target_link_libraries(snowy DriverServicesLib NameRegistryLib VideoServicesLib PCILib)
-add_custom_command(OUTPUT snowy.pef COMMAND ${MAKE_PEF} libsnowy.so -o snowy.pef DEPENDS snowy)
-add_custom_target(snowypef ALL DEPENDS snowy.pef)
+foreach(output "" "2")
+    add_library(snowy${output} SHARED video/snowy.c)
+    target_compile_options(snowy${output} PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns --param=min-pagesize=0)
+    if(output)
+        target_sources(snowy2 PRIVATE video/modes.c)
+        target_compile_definitions(snowy2 PRIVATE SECOND_OUTPUT)
+    endif()
+    set_target_properties(snowy${output} PROPERTIES
+        LINK_FLAGS "-T ${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.lds -Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.exp -Wl,--gc-sections -Wl,--gc-keep-exported")
+    target_link_libraries(snowy${output} DriverServicesLib NameRegistryLib VideoServicesLib PCILib)
+    add_custom_command(OUTPUT snowy${output}.pef COMMAND ${MAKE_PEF} libsnowy${output}.so -o snowy${output}.pef DEPENDS snowy${output})
+    add_custom_target(snowy${output}pef ALL DEPENDS snowy${output}.pef)
+endforeach()
 
 # the extension Sleep Support: a 68K INIT (built before, see sleepsupport/CMakeLists.txt) that loads this PowerPC part;
 # tools/mkext.py puts the two together. radeonwake.c is GPL-2.0, so the extension is too

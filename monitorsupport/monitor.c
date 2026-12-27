@@ -4,6 +4,7 @@
  * resource 'ndrv' 128, and helps the ROM's light driver find the screen. The screen of the second output goes away if no
  * monitor was there when the Mac was switched on: Open Firmware notes that in the output's "display-type". Only on a Mac in the table below, and only if the
  * panel is run by the generic driver; otherwise it changes nothing. It must load before Sleep Support, as the alphabet has it.
+ * If a monitor was there, its output gets our driver too (the same source, built for the second output; resource 'ndrv' 129).
  * With Shift held at startup it does not load, and the generic driver goes on.
  * Written with the help of Claude (Anthropic). */
 #include <CodeFragments.h>
@@ -105,6 +106,7 @@ static long HelpLight(UInt32 entry)
 
 /* ---- the drivers ---- */
 static UInt32 gLightEntry;
+static Boolean gSecondGeneric;              /* it is run by the generic driver */
 static Boolean gEmpty;                      /* the second output: no monitor was there at startup */
 static Boolean gOurs, gOther;               /* the panel is run by our driver; by neither ours nor the generic one */
 static void LookAtDrivers(const char *panel)
@@ -133,7 +135,7 @@ static void LookAtDrivers(const char *panel)
         on = on && (**GetMainDevice()).gdRefNum == (short)~i;
         if (!on && generic) { gStatus.secondRef = (short)~i; gEmpty = true; }
 #else
-        if (Says(&device, "name", gSecondName)) { gStatus.secondRef = (short)~i; gEmpty = Says(&device, "display-type", "NONE"); }
+        if (Says(&device, "name", gSecondName)) { gStatus.secondRef = (short)~i; gSecondGeneric = generic && opened; gEmpty = Says(&device, "display-type", "NONE"); }
 #endif
         if (!on) continue;
         if (IsNamed(name, "\p.Display_Snowy")) gOurs = true;
@@ -142,33 +144,33 @@ static void LookAtDrivers(const char *panel)
     }
 }
 
-static OSErr Ask(short code, void *record, Boolean control)
+static OSErr Ask(long ref, short code, void *record, Boolean control)
 {
     CntrlParam pb;
     int i;
     for (i = 0; i < (int)sizeof(pb); i++) ((char *)&pb)[i] = 0;
-    pb.ioCRefNum = (short)gStatus.ref;
+    pb.ioCRefNum = (short)ref;
     pb.csCode = code;
     *(void **)pb.csParam = record;
     return control ? PBControlSync((ParmBlkPtr)&pb) : PBStatusSync((ParmBlkPtr)&pb);
 }
-static void See(ScreenMode *to)
+static void See(long ref, ScreenMode *to)
 {
     VDSwitchInfoRec mode;
     mode.csMode = 0; mode.csData = 0; mode.csPage = 0; mode.csBaseAddr = 0; mode.csReserved = 0;
-    to->error = Ask(cscGetCurMode, &mode, false);
+    to->error = Ask(ref, cscGetCurMode, &mode, false);
     to->mode = mode.csMode;
     to->id = mode.csData;
     to->base = (UInt32)mode.csBaseAddr;
     to->page = mode.csPage;
 }
-static Boolean KeepGamma(void)              /* the old driver's table goes away with it */
+static Boolean KeepGamma(long ref)              /* the old driver's table goes away with it */
 {
     VDGammaRecord record;
     const GammaTbl *from;
     long size;
     record.csGTable = 0;
-    if (Ask(cscGetGamma, &record, false) != noErr || !record.csGTable) return false;
+    if (Ask(ref, cscGetGamma, &record, false) != noErr || !record.csGTable) return false;
     from = (const GammaTbl *)record.csGTable;
     if (from->gDataWidth != 8 || from->gDataCnt != 256 || (from->gChanCnt != 1 && from->gChanCnt != 3) || from->gFormulaSize < 0) return false;
     size = 12 + from->gFormulaSize + from->gChanCnt * 256L;
@@ -185,6 +187,57 @@ static GDHandle Screen(long ref)
     return 0;
 }
 
+/* ---- our driver in the place of the generic one ---- */
+/* 0: nothing was changed, 1: the driver was taken out, but ours did not start, 2: done */
+static int Replace(long ref, GDHandle screen, short resource, ScreenMode *before, ScreenMode *after, long *error)
+{
+    CFragConnectionID driver;
+    VDGammaRecord gamma;
+    PixMapPtr map;
+    THz zone;
+    UInt32 hold;
+    Handle h = Get1Resource('ndrv', resource);
+    Ptr room, at, start = 0;
+    Str255 text;
+    long size;
+    Boolean keep;
+    if (!h) { *error = resNotFound; return 0; }
+    size = GetHandleSize(h);
+    room = NewPtrSys(size + 16);
+    if (!room) { *error = memFullErr; return 0; }
+    at = (Ptr)(((UInt32)room + 15) & ~15UL);
+    BlockMoveData(*h, at, size);
+    ReleaseResource(h);
+    zone = GetZone();
+    SetZone(SystemZone());
+    *error = GetMemFragment(at, size, "\pOur Screen Driver", kPrivateCFragCopy, &driver, &start, text);
+    if (*error != noErr) { SetZone(zone); DisposePtr(room); return 0; }
+    See(ref, before);
+    keep = KeepGamma(ref);
+    if (keep) gStatus.gamma++;
+    hold = Hold();
+    HideCursor();
+    *error = gReplace((DriverRefNum)ref, driver);
+    SetZone(zone);
+    if (*error != noErr) { ShowCursor(); return 1; }
+    /* The generic driver took a hold on sleep when it was opened. It lets go when it is replaced; if not, do it here. */
+    if (hold && Hold() == hold) gAcknowledge(false);
+    See(ref, after);
+    if (after->error == noErr) {
+        (**screen).gdMode = (long)after->mode;              /* our numbers for the depths are not the generic driver's */
+        map = *(**screen).gdPMap;
+        if (after->base && after->base != (UInt32)map->baseAddr) {
+            if (L(0x824) == (UInt32)map->baseAddr) L(0x824) = after->base;      /* ScrnBase */
+            map->baseAddr = (Ptr)after->base;
+            gStatus.moved++;
+        }
+    }
+    gamma.csGTable = keep ? (Ptr)&gGamma : 0;
+    (void)Ask(ref, cscSetGamma, &gamma, true);
+    ShowCursor();
+    return 2;
+}
+
 /* ---- the second output ---- */
 static long Screens(void)
 {
@@ -198,9 +251,14 @@ static long LookAtSecond(void)
     GDHandle screen = gStatus.secondRef ? Screen(gStatus.secondRef) : 0;
     Handle state = 0;
     long result = 2;
+    int done;
     gStatus.screensBefore = gStatus.screensAfter = Screens();
     if (!screen) return 0;
-    if (!gEmpty) return 1;
+    if (!gEmpty) {
+        if (gStatus.state != kMonitorReady || !gSecondGeneric) return 1;
+        done = Replace(gStatus.secondRef, screen, 129, &gStatus.secondBefore, &gStatus.secondAfter, &gStatus.secondError);
+        return done == 2 ? 3 : -2;
+    }
     if (screen == GetMainDevice()) return -1;
     gStatus.removeError = DMBeginConfigureDisplays(&state);
     if (gStatus.removeError != noErr) return -1;
@@ -219,13 +277,7 @@ static long Start(void)
     const char *panel = Panel();
     GDHandle screen;
     PixMapPtr map;
-    CFragConnectionID driver;
-    VDGammaRecord gamma;
-    THz zone;
-    Handle h;
-    Ptr room, at, start = 0;
-    Str255 text;
-    long size;
+    int done;
     if (!panel) return kMonitorUnknownMac;
     if (!FindLibraries()) return kMonitorNoLibrary;
     LookAtDrivers(panel);
@@ -239,46 +291,10 @@ static long Start(void)
     gStatus.gdRow = (UInt32)(map->rowBytes & 0x3FFF);
     gStatus.gdDepth = (UInt32)map->pixelSize;
     gStatus.gdMode = (UInt32)(**screen).gdMode;
-
-    h = Get1Resource('ndrv', 128);
-    if (!h) return kMonitorNoRoom;
-    size = GetHandleSize(h);
-    room = NewPtrSys(size + 16);
-    if (!room) return kMonitorNoRoom;
-    at = (Ptr)(((UInt32)room + 15) & ~15UL);
-    BlockMoveData(*h, at, size);
-    ReleaseResource(h);
-    zone = GetZone();
-    SetZone(SystemZone());
-    gStatus.error = GetMemFragment(at, size, "\pOur Screen Driver", kPrivateCFragCopy, &driver, &start, text);
-    if (gStatus.error != noErr) { SetZone(zone); DisposePtr(room); return kMonitorBadFragment; }
-
-    See(&gStatus.before);
-    gStatus.gamma = KeepGamma();
     gStatus.holdBefore = Hold();
-    gStatus.state = kMonitorReplacing;
-    HideCursor();
-    gStatus.error = gReplace((DriverRefNum)gStatus.ref, driver);
-    SetZone(zone);
-    if (gStatus.error != noErr) { ShowCursor(); return kMonitorReplaceFailed; }
-    /* The generic driver took a hold on sleep when it was opened; being replaced, it forgets to let go. */
-    gStatus.holdReplaced = Hold();
-    if (gStatus.holdBefore && gStatus.holdReplaced == gStatus.holdBefore) gAcknowledge(false);
+    done = Replace(gStatus.ref, screen, 128, &gStatus.before, &gStatus.after, &gStatus.error);
     gStatus.holdAfter = Hold();
-    See(&gStatus.after);
-    if (gStatus.after.error == noErr) {
-        (**screen).gdMode = (long)gStatus.after.mode;       /* our numbers for the depths are not the generic driver's */
-        map = *(**screen).gdPMap;
-        if (gStatus.after.base && gStatus.after.base != (UInt32)map->baseAddr) {
-            if (L(0x824) == (UInt32)map->baseAddr) L(0x824) = gStatus.after.base;      /* ScrnBase */
-            map->baseAddr = (Ptr)gStatus.after.base;
-            gStatus.moved = 1;
-        }
-    }
-    gamma.csGTable = gStatus.gamma ? (Ptr)&gGamma : 0;
-    (void)Ask(cscSetGamma, &gamma, true);
-    ShowCursor();
-    return kMonitorReady;
+    return done == 0 ? kMonitorBadFragment : done == 1 ? kMonitorReplaceFailed : kMonitorReady;
 }
 
 static pascal void Entry(void)

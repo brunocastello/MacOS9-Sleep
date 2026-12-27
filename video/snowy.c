@@ -1,6 +1,9 @@
 /* Video driver for the ATI Mobility Radeon 9550 (ATY,M12) of the 12" iBook G4 mid 2005, Mac OS 9.
  * The panel's own resolution and three smaller ones that the card's scaler stretches over it; each in 256,
  * thousands and millions. The panel's timings are never touched.
+ * Built with SECOND_OUTPUT it is the driver for an external monitor instead, on the chip's second picture generator; there every
+ * resolution is a timing of its own, and which ones there are comes from the monitor (modes.c). What a clock needs is as in
+ * the Radeon drivers of X.Org (MIT) and Linux.
  * A sleep of the whole Mac is the business of the extension Sleep Support; see partner.h for this driver's part.
  * Written with the help of Claude (Anthropic). */
 #include <VideoServices.h>
@@ -13,19 +16,47 @@
 #include <Errors.h>
 #include "diag.h"
 #include "partner.h"
+#ifdef SECOND_OUTPUT
+#include "ddc.h"
+#include "modes.h"
+#endif
 
+#ifdef SECOND_OUTPUT
+#define kNodeName       "ATY,Snowy_B"
+#define CRTC_GEN_CNTL   0x03F8
+#define H_TOTAL_DISP    0x0300
+#define H_SYNC          0x0304
+#define V_TOTAL_DISP    0x0308
+#define V_SYNC          0x030C
+#define CRTC_OFFSET     0x0324
+#define CRTC_OFFSET_CNTL 0x0328
+#define CRTC_PITCH      0x032C
+#define GRPH_BUFFER_CNTL 0x02F0
+#define GRPH2_BUFFER_CNTL 0x03F0
+#define CNFG_MEMSIZE    0x00F8
+#define CLOCK_INDEX     0x0008
+#define CLOCK_DATA      0x000C
+#define kNoPicture      0x00800000UL        /* CRTC_GEN_CNTL: black, */
+#define kNoSyncs        0x30000000UL        /* neither sync signal, */
+#define kNoFetch        0x04000000UL        /* and the picture is not read from memory */
+#else
+#define kNodeName       "ATY,Snowy_A"
 #define CRTC_GEN_CNTL   0x0050
-#define PALETTE_INDEX   0x00B0
-#define PALETTE_DATA    0x00B4
 #define H_TOTAL_DISP    0x0200
 #define V_TOTAL_DISP    0x0208
 #define CRTC_OFFSET     0x0224
+#define CRTC_OFFSET_CNTL 0x0228
 #define CRTC_PITCH      0x022C
+#endif
+#define DAC_CNTL2       0x007C
+#define kPalette2       0x00000020UL        /* DAC_CNTL2: the palette registers reach the second output's palette */
+#define kSpare          0x00800000L         /* so far behind the picture the card's memory is free */
+#define PALETTE_INDEX   0x00B0
+#define PALETTE_DATA    0x00B4
 #define SURFACE_CNTL    0x0B00
 #define kSwapFields     0x00F00000UL        /* SURFACE_CNTL: byte swapping of both memory windows */
 #define kSwap16         0x00500000UL
 #define kSwap32         0x00A00000UL
-#define CRTC_OFFSET_CNTL 0x0228
 #define kTiled          0x00008200UL        /* CRTC_OFFSET_CNTL: the screen is read in tiles */
 #define SURFACE_LOWER(n) (0x0B04 + (n) * 0x10)
 #define SURFACE_UPPER(n) (0x0B08 + (n) * 0x10)
@@ -39,7 +70,11 @@
 #define kLightOn        0x00080000UL        /* and its switch */
 #define kLeastLight     0x20                /* never darker than this while the light is on */
 #define cscPanelLight   192                 /* private: how the ROM's backlight driver reaches a display driver */
+#ifdef SECOND_OUTPUT
+#define kModes          kModeCount          /* display mode IDs 1..kModes, see modes.h */
+#else
 #define kModes          4                   /* display mode IDs 1..kModes; 1 is the panel's own */
+#endif
 #define kFrameMs        16
 
 static struct {
@@ -72,6 +107,14 @@ static struct {
     UInt32 table[64], tableCount;
     UInt32 waitingLight[3];
     UInt32 *picture;                        /* the screen's contents during the sleep */
+    long pictureWords;                      /* room there */
+    Boolean keepPicture;                    /* no gray when the tiling goes */
+#ifdef SECOND_OUTPUT
+    ModeList list;
+    UInt32 room;                            /* of the card's memory */
+    int region;                             /* the surface region that is ours */
+    int answer;                             /* the EDID's, see ddc.h */
+#endif
     UInt32 leaves, returns;
 } g;
 
@@ -92,6 +135,17 @@ static void SetReg(UInt32 at, UInt32 v)
     __asm__ volatile("stwbrx %0,0,%1" : : "r"(v), "r"(g.regs + at) : "memory");
     __asm__ volatile("eieio");
 }
+/* Both outputs' palettes are behind the same registers; the other output's driver sets this too. */
+static void OurPalette(void)
+{
+    UInt32 v = Reg(DAC_CNTL2);
+#ifdef SECOND_OUTPUT
+    UInt32 want = v | kPalette2;
+#else
+    UInt32 want = v & ~kPalette2;
+#endif
+    if (v != want) SetReg(DAC_CNTL2, want);
+}
 static void Color(long index, UInt32 r, UInt32 green, UInt32 b)
 {
     SetReg(PALETTE_INDEX, (UInt32)index);
@@ -101,11 +155,21 @@ static void Color(long index, UInt32 r, UInt32 green, UInt32 b)
 static void LoadPalette(void)
 {
     long i;
+    OurPalette();
     for (i = 0; i < 256; i++)
         if (g.depth == 8) Color(i, g.gamma[0][g.clut[i][0]], g.gamma[1][g.clut[i][1]], g.gamma[2][g.clut[i][2]]);
         else Color(i, g.gamma[0][i], g.gamma[1][i], g.gamma[2][i]);
 }
 
+#ifdef SECOND_OUTPUT
+static const Timing *TimingOf(long mode) { return &g.list.mode[mode - 1].timing; }
+static long Width(long mode) { return TimingOf(mode)->width; }
+static long Height(long mode) { return TimingOf(mode)->height; }
+static Boolean Offered(long mode) { return mode >= 1 && mode <= kModes && g.list.mode[mode - 1].offered; }
+static long PixelBytes(long depth) { return depth == 8 ? 1 : depth == 15 ? 2 : 4; }
+static long RowOf(long mode, long depth) { return Pitch(TimingOf(mode)) * PixelBytes(depth); }
+static Boolean Fits(long mode, long depth) { return (UInt32)(RowOf(mode, depth) * Height(mode)) <= g.room; }
+#else
 /* every resolution keeps the panel's row length, so a change of resolution is only the scaler's business */
 static const struct { short width, height; UInt32 timing; } kResolution[kModes] = {
     { 0, 0, timingVESA_1024x768_60hz },     /* the panel itself */
@@ -116,6 +180,9 @@ static const struct { short width, height; UInt32 timing; } kResolution[kModes] 
 static long Width(long mode) { return mode == 1 ? g.width : kResolution[mode - 1].width; }
 static long Height(long mode) { return mode == 1 ? g.height : kResolution[mode - 1].height; }
 static Boolean Offered(long mode) { return mode >= 1 && mode <= kModes && Width(mode) <= g.width && Height(mode) <= g.height; }
+
+static long RowOf(long mode, long depth) { (void)mode; return g.pitch * (depth == 8 ? 1 : depth == 15 ? 2 : 4); }
+static Boolean Fits(long mode, long depth) { (void)mode; (void)depth; return true; }
 
 static void Stretch(long mode)
 {
@@ -128,6 +195,8 @@ static void Stretch(long mode)
         SetReg(FP_VERT_STRETCH, ((UInt32)(g.height - 1) << 12) | (UInt32)((Height(mode) * 4096 + g.height / 2) / g.height) | kStretch);
     }
 }
+
+#endif
 
 static long RowBytes(long depth) { return g.pitch * (depth == 8 ? 1 : depth == 15 ? 2 : 4); }
 static char *Base(void) { return (char *)g.memory + g.offset; }
@@ -143,10 +212,21 @@ static void FillGray(long depth)
 
 /* Open Firmware leaves the screen tiled, with a surface region that rearranges and byte swaps the
  * processor's accesses for 32 bits. Other depths need plain rows, so the tiling goes away. */
+static UInt32 SwapBits(long depth) { return depth == 32 ? kSwap32 : depth == 15 ? kSwap16 : 0; }
+#ifdef SECOND_OUTPUT
+/* SURFACE_CNTL belongs to the panel's driver. Our picture has a region with its own byte swapping, and plain rows. */
 static void Swapping(long depth)
 {
-    SetReg(SURFACE_CNTL, (g.surface & ~kSwapFields) | (depth == 32 ? kSwap32 : depth == 15 ? kSwap16 : 0));
+    SetReg(SURFACE_INFO(g.region), SwapBits(depth) | (UInt32)(RowBytes(depth) / 16));
+    SetReg(SURFACE_LOWER(g.region), (UInt32)g.offset);
+    SetReg(SURFACE_UPPER(g.region), (UInt32)g.offset + g.room - 1);
 }
+#else
+static void Swapping(long depth)
+{
+    SetReg(SURFACE_CNTL, (g.surface & ~kSwapFields) | SwapBits(depth));
+}
+#endif
 
 /* A region that covers the screen is moved out of the way: inside one, the region's own byte swapping rules
  * and the depth's setting in SURFACE_CNTL is ignored. The unused regions are 0 to 0x1F, so is this one then. */
@@ -154,7 +234,9 @@ static void MakeLinear(void)
 {
     int n;
     if (g.linear) return;
+#ifndef SECOND_OUTPUT
     Swapping(g.depth);
+#endif
     for (n = 0; n < 8; n++) {
         g.lower[n] = Reg(SURFACE_LOWER(n));
         g.upper[n] = Reg(SURFACE_UPPER(n));
@@ -166,12 +248,19 @@ static void MakeLinear(void)
             SetReg(SURFACE_UPPER(n), 0x1F);
         }
     }
+#ifdef SECOND_OUTPUT
+    for (g.region = 0; g.region < 7 && !g.moved[g.region] && g.upper[g.region] > 0x1F; g.region++) {}       /* ours, or an unused one */
+    Swapping(g.depth);
+#endif
     g.offsetControl = Reg(CRTC_OFFSET_CNTL);
     SetReg(CRTC_OFFSET_CNTL, g.offsetControl & ~kTiled);
     g.linear = true;
-    FillGray(g.depth);
+    if (!g.keepPicture) FillGray(g.depth);
 }
 
+#ifdef SECOND_OUTPUT
+static void RestoreTiling(void) {}          /* the picture stays as it is */
+#else
 static void RestoreTiling(void)
 {
     int n;
@@ -187,6 +276,7 @@ static void RestoreTiling(void)
     SetReg(SURFACE_CNTL, g.surface);
     g.linear = false;
 }
+#endif
 
 static void SetDepth(long depth)
 {
@@ -197,6 +287,79 @@ static void SetDepth(long depth)
     SetReg(CRTC_GEN_CNTL, (Reg(CRTC_GEN_CNTL) & ~0xF00UL) | format);
     LoadPalette();
 }
+
+#ifdef SECOND_OUTPUT
+static UInt32 ClockReg(UInt32 at) { g.regs[CLOCK_INDEX] = (UInt8)at; __asm__ volatile("eieio"); return Reg(CLOCK_DATA); }
+static void SetClockReg(UInt32 at, UInt32 clear, UInt32 set)
+{
+    UInt32 v = (ClockReg(at) & ~clear) | set;
+    g.regs[CLOCK_INDEX] = (UInt8)(at | 0x80);
+    __asm__ volatile("eieio");
+    SetReg(CLOCK_DATA, v);
+    g.regs[CLOCK_INDEX] = (UInt8)at;
+    __asm__ volatile("eieio");
+}
+static void Wait(long ms) { (void)DelayForHardware(DurationToAbsolute(ms * durationMillisecond)); }
+#define P2PLL_CNTL      0x2A
+#define P2PLL_REF_DIV   0x2B
+#define P2PLL_DIV_0     0x2C
+#define PIXCLKS_CNTL    0x2D
+#define HTOTAL2_CNTL    0x2E
+static void SetClock(const Clock *c)
+{
+    int n;
+    SetClockReg(PIXCLKS_CNTL, 3, 0);                        /* another clock while ours changes */
+    SetClockReg(P2PLL_CNTL, 0, 0x30001);                    /* reset; changes together */
+    SetClockReg(P2PLL_REF_DIV, 0x3FF, c->reference);
+    SetClockReg(P2PLL_DIV_0, 0x7FF, c->feedback);
+    SetClockReg(P2PLL_DIV_0, 0x70000, c->postCode << 16);
+    for (n = 0; n < 20 && (ClockReg(P2PLL_REF_DIV) & 0x8000); n++) Wait(1);
+    SetClockReg(P2PLL_REF_DIV, 0, 0x8000);                  /* take them over */
+    for (n = 0; n < 20 && (ClockReg(P2PLL_REF_DIV) & 0x8000); n++) Wait(1);
+    SetClockReg(HTOTAL2_CNTL, 0xFFFFFFFFUL, 0);
+    SetClockReg(P2PLL_CNTL, 0x3800, c->gain << 11);
+    SetClockReg(P2PLL_CNTL, 0x30003, 0);                    /* go */
+    Wait(10);
+    SetClockReg(PIXCLKS_CNTL, 0, 3);
+}
+/* Another resolution, another depth, or both. The caller has checked that it fits. */
+static OSStatus SetTiming(long mode, long depth)
+{
+    const Timing *t = TimingOf(mode);
+    UInt32 format = depth == 8 ? 0x200 : depth == 15 ? 0x300 : 0x600, control = Reg(CRTC_GEN_CNTL), buffer, rate;
+    CrtcWords w;
+    Clock c;
+    if (!MakeClock(t->clock, &c)) return paramErr;
+    MakeCrtc(t, &w);
+    SetReg(CRTC_GEN_CNTL, control | kNoPicture | kNoSyncs | kNoFetch);
+    Wait(20);
+    g.mode = mode;
+    g.depth = depth;
+    g.width = t->width;
+    g.height = t->height;
+    g.pitch = Pitch(t);
+    Swapping(depth);
+    FillGray(depth);
+    SetClock(&c);
+    SetReg(H_TOTAL_DISP, w.hTotalDisp);
+    SetReg(H_SYNC, w.hSync);
+    SetReg(V_TOTAL_DISP, w.vTotalDisp);
+    SetReg(V_SYNC, w.vSync);
+    SetReg(CRTC_OFFSET, (UInt32)g.offset);
+    SetReg(CRTC_PITCH, (UInt32)(g.pitch / 8));
+    /* How early the next pixels are asked for: the lengths that serve the panel, and the urgent point rises with the data rate.
+     * Open Firmware has 0x20 for both of its pictures. */
+    rate = t->clock / 1000 * (UInt32)PixelBytes(depth);
+    buffer = 0x20 * rate / 260;
+    if (buffer < 0x20) buffer = 0x20;
+    if (buffer > 0x50) buffer = 0x50;
+    SetReg(GRPH2_BUFFER_CNTL, (Reg(GRPH2_BUFFER_CNTL) & 0xFF800000UL) | (Reg(GRPH_BUFFER_CNTL) & 0xFFFFUL) | buffer << 16);
+    control = (control & ~(0xF00UL | kNoPicture | kNoSyncs | kNoFetch)) | format;
+    LoadPalette();
+    SetReg(CRTC_GEN_CNTL, g.dark ? control | kNoPicture | kNoSyncs | kNoFetch : control);
+    return noErr;
+}
+#endif
 
 /* depth modes as the Display Manager numbers them */
 static long DepthOf(long mode) { return mode == kDepthMode1 ? 8 : mode == kDepthMode2 ? 15 : mode == kDepthMode3 ? 32 : 0; }
@@ -271,11 +434,11 @@ static OSStatus FindCard(void)
     return err;
 }
 
-/* Only the built-in panel's node: the second output's node shares the same hardware. */
-static Boolean IsPanel(const RegEntryID *node)
+/* The panel and the second output have a node each and share the same hardware. */
+static Boolean IsOurs(const RegEntryID *node)
 {
     char name[32];
-    static const char want[] = "ATY,Snowy_A";
+    static const char want[] = kNodeName;
     RegPropertyValueSize size = sizeof(name);
     int i;
     if (RegistryPropertyGet(node, "name", name, &size) != noErr || size < sizeof(want)) return false;
@@ -287,7 +450,7 @@ static Boolean IsPanel(const RegEntryID *node)
 static OSStatus InitVideo(const RegEntryID *node)
 {
     long i, format;
-    if (!IsPanel(node)) return paramErr;
+    if (!IsOurs(node)) return paramErr;
     if (RegistryEntryIDInit(&g.node) != noErr || RegistryEntryIDCopy(node, &g.node) != noErr) return paramErr;
     if (FindCard() != noErr) return paramErr;
 
@@ -298,10 +461,28 @@ static OSStatus InitVideo(const RegEntryID *node)
     g.surface = Reg(SURFACE_CNTL);
     format = (Reg(CRTC_GEN_CNTL) >> 8) & 0xF;
     g.depth = format == 2 ? 8 : format == 3 ? 15 : 32;
+    if (g.pitch < g.width) return paramErr;
+#ifdef SECOND_OUTPUT
+    {
+        static UInt8 edid[256];
+        UInt32 all = Reg(CNFG_MEMSIZE);
+        int blocks = 0;
+        if (all <= (UInt32)g.offset + 0x200000 || !(Reg(CRTC_GEN_CNTL) & 0x02000000UL)) return paramErr;       /* it is not running */
+        g.room = all - (UInt32)g.offset;
+        g.answer = ReadEDID(g.regs + 0x60, 0, edid);
+        if (g.answer == 3) blocks = edid[126] && ReadEDID(g.regs + 0x60, 1, edid + 128) == 3 ? 2 : 1;
+        MakeModes(&g.list, edid, blocks, g.room);
+        g.mode = 1;                         /* Open Firmware's 640x480; anything else is given its proper timing */
+        if (g.width != 640 || g.height != 480) {
+            for (i = 1; i <= kModes; i++) if (Offered(i) && Width(i) == g.width && Height(i) == g.height) g.mode = i;
+            if (g.mode == 1) return paramErr;
+        }
+    }
+#else
     g.stretchH = Reg(FP_HORZ_STRETCH);
     g.stretchV = Reg(FP_VERT_STRETCH);
     g.mode = 1;
-    if (g.pitch < g.width) return paramErr;
+#endif
     for (i = 0; i < 256; i++) {
         g.gamma[0][i] = g.gamma[1][i] = g.gamma[2][i] = (UInt8)i;
         g.clut[i][0] = g.clut[i][1] = g.clut[i][2] = (UInt8)i;
@@ -370,6 +551,7 @@ static OSStatus PutEntries(const VDSetEntryRecord *r, Boolean direct)
 {
     long i;
     if (!r->csTable || direct != (g.depth != 8)) return controlErr;
+    OurPalette();
     for (i = 0; i <= r->csCount; i++) {
         const ColorSpec *c = &r->csTable[i];
         long at = r->csStart < 0 ? c->value : r->csStart + i;
@@ -438,8 +620,9 @@ static void Note(short code, const void *p)
     }
 }
 
-/* Only the light changes: the panel keeps its power and its picture (checked with LightTest). The level stays
+/* The panel: only the light changes, it keeps its power and its picture (checked with LightTest). The level stays
  * in the register while the light is off. */
+#ifndef SECOND_OUTPUT
 typedef struct { UInt32 state, level, unused; } PanelLight;     /* state 0 is off, 7 on; level 0 to 255 */
 static void SetLight(const PanelLight *to)
 {
@@ -459,6 +642,16 @@ static void SetDark(Boolean dark)
     g.dark = dark;
     SetReg(LVDS_GEN_CNTL, dark ? v & ~(kLightPulse | kLightOn) : v | kLightPulse | kLightOn);
 }
+#else
+/* An external monitor goes to sleep without its sync signals, and wakes when they return. */
+static void SetDark(Boolean dark)
+{
+    UInt32 v = Reg(CRTC_GEN_CNTL) & ~(kNoPicture | kNoSyncs | kNoFetch);
+    if (dark == g.dark) return;
+    g.dark = dark;
+    SetReg(CRTC_GEN_CNTL, dark ? v | kNoPicture | kNoSyncs | kNoFetch : v);
+}
+#endif
 static OSStatus SetSync(const VDSyncInfoRec *s)
 {
     UInt8 lines = s->csMode, which = s->csFlags;
@@ -472,7 +665,11 @@ static OSStatus SetSync(const VDSyncInfoRec *s)
 static long PictureWords(long depth) { return RowBytes(depth) / 4 * g.height; }
 static void MakeRoom(void)
 {
-    if (!g.picture) g.picture = PoolAllocateResident((ByteCount)PictureWords(32) * 4, false);
+    long n = PictureWords(g.depth);
+    if (n <= g.pictureWords) return;
+    if (g.picture) (void)PoolDeallocate(g.picture);
+    g.picture = PoolAllocateResident((ByteCount)n * 4, false);
+    g.pictureWords = g.picture ? n : 0;
 }
 
 /* partner.h: called by Sleep Support */
@@ -489,7 +686,7 @@ static void Leave(void)
     g.asleep = true;
     g.lightWaits = false;
     g.leaves++;
-    g.pictureSaved = g.picture != 0;
+    g.pictureSaved = g.picture != 0 && n <= g.pictureWords;
     if (g.pictureSaved) for (i = 0; i < n; i++) g.picture[i] = from[i];
 }
 static void Back(Boolean lost, UInt32 light)
@@ -503,30 +700,60 @@ static void Back(Boolean lost, UInt32 light)
         __asm__ volatile("eieio");
         LoadPalette();
     }
+#ifdef SECOND_OUTPUT
+    (void)light;
+    g.asleep = false;
+    g.dark = !g.dark;                       /* it may have been asked for during the sleep: write it in any case */
+    SetDark(!g.dark);
+#else
     SetReg(LVDS_GEN_CNTL, light);
     g.asleep = false;
     SetReg(LVDS_GEN_CNTL, g.dark ? light & ~(kLightPulse | kLightOn) : light | kLightPulse | kLightOn);
     if (g.lightWaits) SetLight((const PanelLight *)g.waitingLight);
+#endif
     g.returns++;
     if (g.wantInterrupts && !g.interrupts) { g.offAtWake++; g.interrupts = true; }
     Restart();
 }
 static void Settled(void) { if (!g.asleep) KeepTicking(); }
 
-/* In the place of another driver that is in use (Monitor Support): already open, and the picture on the screen stays. */
+/* In the place of another driver that is in use (Monitor Support): already open, and the picture on the screen stays. While its
+ * rows are put in order the screen shows a copy from an unused part of the card's memory. Both are read and written there with the
+ * panel's byte swapping, which is right for 32 bits, as Open Firmware has them. */
 static OSStatus TakeOver(const RegEntryID *node)
 {
-    volatile UInt32 *screen;
+    volatile UInt32 *screen, *spare;
     long i, n;
+    int k;
     OSStatus err = InitVideo(node);
     if (err != noErr) return err;
     screen = (volatile UInt32 *)Base();
+    spare = (volatile UInt32 *)(Base() + kSpare);
     n = PictureWords(g.depth);
-    MakeRoom();
-    if (g.picture) for (i = 0; i < n; i++) g.picture[i] = screen[i];
-    err = OpenVideo();
-    if (g.picture) for (i = 0; i < n; i++) screen[i] = g.picture[i];
+    g.keepPicture = g.depth == 32 && n * 4 <= kSpare;
+#ifdef SECOND_OUTPUT
+    g.keepPicture = g.keepPicture && g.room >= (UInt32)(kSpare + n * 4) && (Reg(SURFACE_CNTL) & kSwapFields) == kSwap32;
+#endif
+    for (k = 0; k < 8; k++) if (Reg(SURFACE_LOWER(k)) <= (UInt32)(g.offset + kSpare + n * 4) && Reg(SURFACE_UPPER(k)) >= (UInt32)(g.offset + kSpare)) g.keepPicture = false;
+    if (!g.keepPicture) return OpenVideo();
+#ifndef SECOND_OUTPUT
+    Swapping(32);
+#endif
+    for (i = 0; i < n; i++) spare[i] = screen[i];
     __asm__ volatile("eieio");
+#ifdef SECOND_OUTPUT
+    g.room = kSpare;                        /* the region must not reach the copy yet */
+#endif
+    SetReg(CRTC_OFFSET, (UInt32)(g.offset + kSpare));
+    err = OpenVideo();
+    for (i = 0; i < n; i++) screen[i] = spare[i];
+    __asm__ volatile("eieio");
+    SetReg(CRTC_OFFSET, (UInt32)g.offset);
+#ifdef SECOND_OUTPUT
+    g.room = Reg(CNFG_MEMSIZE) - (UInt32)g.offset;
+    Swapping(g.depth);
+#endif
+    g.keepPicture = false;
     return err;
 }
 
@@ -590,7 +817,7 @@ static OSStatus DoControl(short code, void *p)
     case cscSetMode: {
         VDPageInfo *v = p;
         long depth = DepthOf(v->csMode);
-        if (!depth || v->csPage != 0) return paramErr;
+        if (!depth || v->csPage != 0 || !Fits(g.mode, depth)) return paramErr;
         if (depth != g.depth) SetDepth(depth);
         v->csBaseAddr = Base();
         return noErr;
@@ -598,12 +825,20 @@ static OSStatus DoControl(short code, void *p)
     case cscSwitchMode: {
         VDSwitchInfoRec *v = p;
         long depth = DepthOf(v->csMode);
-        if (!depth || !Offered((long)v->csData) || v->csPage != 0) return paramErr;
+        if (!depth || !Offered((long)v->csData) || v->csPage != 0 || !Fits((long)v->csData, depth)) return paramErr;
+#ifdef SECOND_OUTPUT
+        if ((long)v->csData != g.mode) {
+            OSStatus err = SetTiming((long)v->csData, depth);
+            if (err != noErr) return err;
+        }
+#endif
         if (depth != g.depth) SetDepth(depth);
+#ifndef SECOND_OUTPUT
         if ((long)v->csData != g.mode) {
             FillGray(g.depth);
             Stretch((long)v->csData);
         }
+#endif
         v->csBaseAddr = Base();
         return noErr;
     }
@@ -626,10 +861,12 @@ static OSStatus DoControl(short code, void *p)
         return noErr;
     case cscSavePreferredConfiguration:
         return noErr;
+#ifndef SECOND_OUTPUT
     case cscPanelLight:
         if (!p) return paramErr;
         SetLight(p);
         return noErr;
+#endif
     case cscSetSync:
         if (!p) return paramErr;
         return SetSync(p);
@@ -676,8 +913,10 @@ static OSStatus DoStatus(short code, void *p)
         ((VDPowerStateRec *)p)->powerState = g.dark ? kAVPowerStandby : kAVPowerOn;
         ((VDPowerStateRec *)p)->powerFlags = 0;
         return noErr;
+#ifndef SECOND_OUTPUT
     case cscPanelLight:         /* asked once: does this driver control the light? */
         return noErr;
+#endif
     case cscGetMode: {
         VDPageInfo *v = p;
         v->csMode = ModeOf(g.depth); v->csPage = 0; v->csBaseAddr = Base();
@@ -721,10 +960,17 @@ static OSStatus DoStatus(short code, void *p)
         return noErr;
     case cscGetConnection: {
         VDDisplayConnectInfoRec *v = p;
+#ifdef SECOND_OUTPUT
+        v->csDisplayType = g.list.known ? kGenericCRT : kVGAConnect;
+#else
         v->csDisplayType = kPanelConnect;
+#endif
         v->csConnectTaggedType = 0;
         v->csConnectTaggedData = 0;
         v->csConnectFlags = (1 << kAllModesValid) | (1 << kAllModesSafe);
+#ifdef SECOND_OUTPUT
+        if (!g.list.known) v->csConnectFlags = 1 << kAllModesValid;
+#endif
         v->csDisplayComponent = 0;
         return noErr;
     }
@@ -732,8 +978,16 @@ static OSStatus DoStatus(short code, void *p)
         VDTimingInfoRec *v = p;
         if (!Offered((long)v->csTimingMode)) return paramErr;
         v->csTimingFormat = kDeclROMtables;
+#ifdef SECOND_OUTPUT
+        {
+            const Mode *m = &g.list.mode[v->csTimingMode - 1];
+            v->csTimingData = m->timing.code ? (UInt32)m->timing.code : g.list.known ? 1000 + v->csTimingMode : 0;    /* 0: confirm */
+            v->csTimingFlags = (1 << kModeValid) | (1 << kModeShowNow) | (m->safe ? 1 << kModeSafe : 0) | ((long)v->csTimingMode - 1 == g.list.best ? 1 << kModeDefault : 0);
+        }
+#else
         v->csTimingData = kResolution[v->csTimingMode - 1].timing;
         v->csTimingFlags = (1 << kModeValid) | (1 << kModeSafe) | (v->csTimingMode == 1 ? 1 << kModeDefault : 0);
+#endif
         return noErr;
     }
     case cscGetNextResolution: {
@@ -751,8 +1005,12 @@ static OSStatus DoStatus(short code, void *p)
             v->csDisplayModeID = next;
             v->csHorizontalPixels = Width(next);
             v->csVerticalLines = Height(next);
+#ifdef SECOND_OUTPUT
+            v->csRefreshRate = (long)Refresh(TimingOf(next)) << 16;
+#else
             v->csRefreshRate = 60L << 16;
-            v->csMaxDepthMode = kDepthMode3;
+#endif
+            v->csMaxDepthMode = Fits(next, 32) ? kDepthMode3 : Fits(next, 15) ? kDepthMode2 : kDepthMode1;
         }
         return noErr;
     }
@@ -760,9 +1018,9 @@ static OSStatus DoStatus(short code, void *p)
         VDVideoParametersInfoRec *v = p;
         VPBlock *b = (VPBlock *)v->csVPBlockPtr;
         long depth = DepthOf(v->csDepthMode);
-        if (!depth || !Offered((long)v->csDisplayModeID)) return paramErr;
+        if (!depth || !Offered((long)v->csDisplayModeID) || !Fits((long)v->csDisplayModeID, depth)) return paramErr;
         b->vpBaseOffset = 0;
-        b->vpRowBytes = (short)RowBytes(depth);
+        b->vpRowBytes = (short)RowOf((long)v->csDisplayModeID, depth);
         b->vpBounds.top = 0; b->vpBounds.left = 0;
         b->vpBounds.bottom = (short)Height((long)v->csDisplayModeID);
         b->vpBounds.right = (short)Width((long)v->csDisplayModeID);
@@ -786,11 +1044,16 @@ static OSStatus DoStatus(short code, void *p)
 }
 
 #ifndef SNOWY_IN_APPLICATION
+#ifdef SECOND_OUTPUT
+#define kDriverName "\p.Display_Snowy_2"
+#else
+#define kDriverName "\p.Display_Snowy"
+#endif
 DriverDescription TheDriverDescription = {
     kTheDescriptionSignature,
     kInitialDriverDescriptor,
     { "\pATY,Snowy", { 1, 0, developStage, 1 } },
-    { kDriverIsOpenedUponLoad | kDriverIsUnderExpertControl, "\p.Display_Snowy" },
+    { kDriverIsOpenedUponLoad | kDriverIsUnderExpertControl, kDriverName },
     { 1, { { kServiceCategoryNdrvDriver, kNdrvTypeIsVideo, { 1, 0, developStage, 1 } } } }
 };
 

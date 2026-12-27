@@ -67,15 +67,17 @@ static void Extension(void)
     Item("  picture moved", (UInt32)s->moved);
     Item("  gamma handed over", (UInt32)s->gamma);
     Item("  hold before", s->holdBefore);
-    Item("  hold replaced", s->holdReplaced);
     Item("  hold after", s->holdAfter);
     Item("  light driver", (UInt32)s->light);
-    Item("  second output (1 a monitor, 2 none)", (UInt32)s->second);
+    Item("  second output (1 a monitor, 2 none, 3 a monitor with our driver)", (UInt32)s->second);
     Item("    its driver", (UInt32)s->secondRef);
     Item("    error", (UInt32)s->removeError);
     Item("    error, second try", (UInt32)s->disableError);
     Item("    screens before", (UInt32)s->screensBefore);
     Item("    screens after", (UInt32)s->screensAfter);
+    Item("    our driver: error", (UInt32)s->secondError);
+    Mode("    before", &s->secondBefore);
+    Mode("    after", &s->secondAfter);
 }
 static void Screens(void)
 {

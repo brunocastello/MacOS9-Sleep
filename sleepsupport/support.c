@@ -119,7 +119,7 @@ static Boolean IsNamed(ConstStr255Param a, ConstStr255Param b)
     return true;
 }
 static UInt32 gGenericCode;
-static short gOurs;                         /* our screen driver's number */
+static short gOurs, gOursToo;               /* the numbers of our screen drivers: the panel's, the external monitor's or 0 */
 static Boolean LookAtDisplays(void)
 {
     CFragConnectionID id;
@@ -143,6 +143,7 @@ static Boolean LookAtDisplays(void)
         text[0] = 0;
         if (information((DriverRefNum)~i, &unit, &flags, &opened, text, &device, &place, &fragment, &entry, &description) != noErr) continue;
         if (IsNamed(text, "\p.Display_Snowy") && opened) { gStatus.ourDrivers++; gOurs = (short)~i; }
+        if (IsNamed(text, "\p.Display_Snowy_2") && opened) gOursToo = (short)~i;
         if (IsNamed(text, "\p.Display_Video_Apple_COFB")) {
             gStatus.genericDrivers++;
             gStatus.genericOpen = opened;
@@ -153,17 +154,17 @@ static Boolean LookAtDisplays(void)
 }
 
 /* Our screen driver, if it is one that leaves the chip to us. */
-static Boolean AskDriver(void)
+static Boolean AskDriver(short ref, Boolean (*use)(const SleepPartner *))
 {
     static SleepPartner partner;
-    SleepPartner *to = &partner;
     CntrlParam pb;
     int i;
     for (i = 0; i < (int)sizeof(pb); i++) ((char *)&pb)[i] = 0;
-    pb.ioCRefNum = gOurs;
+    for (i = 0; i < (int)sizeof(partner); i++) ((char *)&partner)[i] = 0;
+    pb.ioCRefNum = ref;
     pb.csCode = kSleepPartnerCode;
-    *(SleepPartner **)pb.csParam = to;
-    return PBStatusSync((ParmBlkPtr)&pb) == noErr && DisplayUse(&partner);
+    *(SleepPartner **)pb.csParam = &partner;
+    return PBStatusSync((ParmBlkPtr)&pb) == noErr && use(&partner);
 }
 
 /* ---- the Ethernet driver ---- */
@@ -215,7 +216,7 @@ static long Start(void)
     if (!LookAtDisplays()) return kSupportNoDisplayDriver;
 #ifndef SLEEP_SUPPORT_EMULATOR
     if (gStatus.ourDrivers != 1) return kSupportNoDisplayDriver;
-    if (!AskDriver()) return kSupportOldDisplayDriver;
+    if (!AskDriver(gOurs, DisplayUse) || (gOursToo && !AskDriver(gOursToo, DisplayUseSecond))) return kSupportOldDisplayDriver;
 #endif
     if (gStatus.genericDrivers > 1) return kSupportOtherSecondDisplay;
     generic = gStatus.genericDrivers ? Check(gGenericCode, kGenericVideo, COUNT(kGenericVideo)) : 2;
