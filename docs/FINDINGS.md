@@ -182,11 +182,19 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    `bluetooth/sleep.patch` (branch `sleep` in the local MacOS9-Bluetooth, not pushed): at the demand, links of gamepads and
    sound devices are closed, waiting 0.6 s at most (a pad should wake the Mac by calling; headphones are called back);
    a second after the wake, reads that completed nothing are taken back and posted again. Not tested yet.
-   **Its first test, 2026-12-27, as the user tells it (logs not read yet):** the iBook stayed asleep with mouse and gamepad
+   **Its first test, 2026-12-27, as the user tells it:** the iBook stayed asleep with mouse and gamepad
    linked, and the mouse woke it. The gamepad did not wake it, and did not answer after the wake.
+   BTCheck: after the wake the pad called three times, each ending in Connection Complete 0x10 (not accepted in time).
+   With the pad gone the driver's own scan check sent Read_Scan_Enable just before the sleep; its answer never came, and
+   BTstack, which sends one command at a time, waited for good. The patch now waits for a pending answer before the sleep,
+   sends no scan check around it, and 1.5 s after the wake gives BTstack its command credit back. Not tested yet.
    **The slow way back is not the hardware or the disk:** the timed power handlers end 0.6 s after the first one, a disk
    read takes 1 ms, but SleepLog's first turn came at 24 s. The Expert's wake notice seems to come some 22 s before it (from the
    ticks of two logs). SleepLog now writes "Sleep Photos": the stack four times a second during that wait.
+   **First photos:** all in the Finder's time. 0.6-1.6 s kauai-ata waits for the disk; 2.4-10.1 s MPDelayUntil over and over, on
+   a stack in the system heap; 10.9-12.9 s a loop reading the time, same stack; 13.1-15.1 s MPDelay on the Finder's stack;
+   16.9-21.4 s a loop on TickCount in code in the system heap (not in the user's sources nor in Mac OS 9.2.2's images here);
+   21.9-23.6 s a loop reading the time. Who calls is not known: "PHO2" photos also take the interrupted stack and the code's pages.
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
    - Reviewed against Linux and mini-9. Test only: a chip that still runs is put on the PCI clock before its PLLs stop
