@@ -64,3 +64,9 @@ disabled, 0x129 bit 2 asleep.
 - Core99Plugin compares only the first string of `compatible`; uni-n "uni-north", interrupt-controller
   "chrp,open-pic" and mac-io "Keylargo" all match the device tree. `plugincheck/` reads all of this on the iBook.
 - Unexplained: the driver's request count read back as 0 although the sync requests reached it.
+
+**Hardware, PluginCheck (2026-12-26):** the installed plugin is the patched one and it IS registered (`MPCpuPlugin(0)`
+= 1, cput 0x111), yet the Power Manager still holds sleep and dimming back (0x538 = 1). In the code only via-pmu-99's
+`P99SecondaryInit` takes that hold, when it finds no plugin; no other caller found in the installed system (compressed
+resources not covered). In `boot` 3 the plugins seem to load (0x410) before that step (0xa86), so why it is taken is
+open. `holdtest/` reads via-pmu-99's own note (data+0x648) and lets go of the hold for two minutes.
