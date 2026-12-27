@@ -17,7 +17,8 @@
 #include <NameRegistry.h>
 #include <Devices.h>
 #include <Sound.h>
-#include <Gestalt.h>
+#include <Retrace.h>
+#include <MixedMode.h>
 #include "../video/sleeptest.h"
 #include "tp_shared.h"         /* from MacOS9-Trackpad, MIT */
 
@@ -169,9 +170,46 @@ static void Pad(void)
     Put("  pad report "); Hex(b->last, kTpReportLen);
 }
 
+/* The cursor moves in a routine (JCrsrTask, 0x8EE) that the ROM calls from the frame interrupt of one display only: the
+ * one whose queue is at 0xD10. Its count of frames is at +10. Clicks do not need any of it. */
+#define Low4(a) (*(volatile UInt32 *)(a))
+static UInt32 gQueue, gTask;
+static short MainSlot(void)
+{
+    AuxDCEHandle d = (AuxDCEHandle)GetDCtlEntry((**GetMainDevice()).gdRefNum);
+    return d ? (short)(**d).dCtlSlot : -1;
+}
+static void Frames(void)
+{
+    UInt32 queue = Low4(0xD10);
+    Item("  main display's queue", queue);
+    if (queue >= 0x100 && queue < 0x40000000 && !(queue & 1)) Item("  its frames", Low4(queue + 10));
+    if (gQueue && gQueue != queue) Item("  frames of the queue before", Low4(gQueue + 10));
+    Item("  cursor task", Low4(0x8EE));
+    Item("  main slot", (UInt32)(long)MainSlot());
+}
+
+/* Three repairs, one at a time, each only while the cursor still stands where it woke. */
+static void Repair(int i, UInt32 still)
+{
+    if (Low4(0x828) != still) return;
+    if (i == 8 && (Low4(0xD10) != gQueue || Low4(0x8EE) != gTask)) {
+        Put("REPAIR 1: queue and task as before the sleep\r");
+        Low4(0x8EE) = gTask;
+        Low4(0xD10) = gQueue;
+    } else if (i == 13 && MainSlot() >= 0) {
+        Put("REPAIR 2: AttachVBL\r");
+        Item("  error", (UInt32)(long)AttachVBL(MainSlot()));
+    } else if (i >= 18 && Low4(0x8EE)) {
+        Put("REPAIR 3: the cursor task called by hand\r");
+        (void)CallUniversalProc((UniversalProcPtr)Low4(0x8EE), kPascalStackBased);
+    }
+}
+
 static void Sample(void)
 {
     Item("ticks", TickCount());
+    Frames();
     Pad();
     if (Call(false, kSleepReportCode, &gReport) != noErr) { Put("  no answer\r"); return; }
     Item("  frames", gReport.frames);
@@ -188,7 +226,7 @@ static void Sample(void)
 
 static Boolean Run(void)
 {
-    UInt32 sleeps;
+    UInt32 sleeps, still;
     int i;
     if (!Look()) { Put("not the right driver\r"); return Save(); }
     Put("\rbefore\r");
@@ -197,15 +235,19 @@ static Boolean Run(void)
     Sample();
     (void)Save();
     sleeps = gReport.sleeps;
+    gQueue = Low4(0xD10);
+    gTask = Low4(0x8EE);
     Say("\pReady. Leave this open and choose Special > Sleep.", "\pA key ends it.");
     do {
         if (Stop(60)) { Put("\rended by a key\r"); return Save(); }
     } while (Call(false, kSleepReportCode, &gReport) != noErr || gReport.sleeps == sleeps || gReport.wakes != gReport.sleeps);
-    Say("\pAwake. Keep moving the cursor for 20 seconds.", "\pTwo beeps when it is over.");
+    Say("\pAwake. Keep moving the cursor for 30 seconds.", "\pTwo beeps when it is over.");
     Put("\rafter\r");
-    for (i = 0; i < 20; i++) {
+    still = Low4(0x828);
+    for (i = 0; i < 26; i++) {
+        Repair(i, still);
         Sample();
-        if (i == 2 || i == 10) (void)Save();
+        if (i == 2 || i == 7 || i == 12 || i == 17) (void)Save();       /* before each repair */
         (void)Stop(60);
     }
     (void)Look();

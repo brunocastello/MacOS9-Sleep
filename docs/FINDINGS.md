@@ -142,6 +142,12 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    **That fix did not bring the cursor back (2026-12-27), so the explanation is wrong or not the whole of it.** Next build
    (609ab71, trackpad-sleep-2) also asks for raw mode again, and SleepLog (d20d6b3) records the raw reports. A USB stick
    was disconnected by the sleep and came back by itself: the NEC ports lose their power.
+   **Second Sleep Log, 2026-12-27: the trackpad and its driver are innocent.** After the wake: raw mode, no errors, one
+   finger, and the same resting level as before (it is not measured again). The branch `sleep-wake` is not needed. The
+   driver calls CursorDeviceMove, and the mouse position does not change. In the ROM (MainCode 0x8992, 0x8a0e) moves are
+   only added up; JCrsrTask (0x8EE) applies them, and the slot interrupt (0xbc90) calls it only for the queue at 0xD10,
+   the main display's. Clicks do not pass there. Suspected, being measured: one of the two is wrong after the wake.
+   SleepLog records both and tries three repairs.
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
    - Reviewed against Linux and mini-9. Test only: a chip that still runs is put on the PCI clock before its PLLs stop
