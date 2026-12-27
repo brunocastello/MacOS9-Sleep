@@ -212,7 +212,10 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    **`sleep-net-1`: first turn at 22.5 s instead of 26.7**, network fine. The one-shot scan was gone; the first was not: 120 ms
    on the last channel heard no known network, so all 13 were scanned. `sleep-net-2` listens up to 5 x 120 ms there, stopping at the
    first hit, and its ROM (`tools/patch_gmac.py`) waits 1 s, not 4, for the Ethernet link. The PHY's link speed is read only when the
-   port opens, so a cable plugged in later gained nothing from the long wait. Not tested yet.
+   port opens, so a cable plugged in later gained nothing from the long wait.
+   **`sleep-net-2`: first turn at 19.4 s.** One dwell of 120 ms found the network, no scan at all; the Ethernet port took about 5 s
+   instead of 8; Bluetooth came back. What is left: disk 1.9 s, Ethernet, AirPort, 8.9-12 s OTBind, 14.1-19 s DAVE's NetBIOS, which
+   asks for a name up to 5 times and waits 0.5 s longer each time (loop at 0x142AC00 in that log).
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
    - Reviewed against Linux and mini-9. Test only: a chip that still runs is put on the PCI clock before its PLLs stop

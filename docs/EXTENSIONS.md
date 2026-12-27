@@ -20,6 +20,7 @@ The two talk through private Control calls: the card must not be touched while i
 
 ## Ethernet wait (`tools/patch_gmac.py`, added 2026-12-27)
 
-In the ROM only to test it quickly; like the rest, it has to leave. It changes one word of `gmac_lanLib`, Apple's driver, so the
-extension must patch the user's own copy at run time, not carry the driver. How and when to reach that copy is not worked out.
-The wake with a cable plugged in is not tested: the user has none at hand. Say so in any release.
+In the ROM only to test it quickly; like the rest, it has to leave. It changes one word of `gmac_lanLib`, the Ethernet driver in the
+ROM (unchanged from the Unsupported G4s disc; its PEF is dated 2003-04-03; no source found). Two ways, the user is fine with
+either: an extension that carries the changed driver, if Open Transport prefers it over the ROM's (to find out), or one that
+changes the word in memory. The wake with an Ethernet cable plugged in is not tested.
