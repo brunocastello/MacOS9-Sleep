@@ -235,4 +235,12 @@ Two sleeps on battery: everything came back but the gamepad, after the second on
 sent 0x0C19 (Read_Scan_Enable), its answer never came, no command credit left, and 18 calls of the gamepad all ended with 0x10.
 The driver asks that question every 5 s while the last device to connect is away; only the log uses it. `sleep-bt-2` held it back
 until 1.5 s after the wake, and that was not enough. Now it is not asked again once answered, and a command without an answer for 3 s
-is given up at any time (`BT_CommandWatch`). Why the answer is lost that late is not known. In `sleep-bt-3`, not tested yet.
+is given up at any time (`BT_CommandWatch`). Why the answer is lost that late is not known.
+**`sleep-bt-3` PASSED**: three sleeps in one session, woken by key, mouse and pad; the pad came back each time (Start, wait a few seconds).
+
+## The volume after a wake (2026-12-27)
+
+After one of those three wakes the sound was loud; opening and closing the Sound panel put it right. The sound extension scales the
+volume itself and forgets it whenever nobody has it open; then it reads its preference, and if that fails it stays at full. Suspected,
+not proven. `audio/volume.patch` (local branch `sleep-volume` of MacOS9-Audio) keeps the volume in the system heap and lists what set
+it (SoundCheck writes the list to "Check Log"). If the list shows "volume set" with a high value, the Sound Manager did it instead.
