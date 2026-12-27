@@ -14,7 +14,7 @@ typedef struct {
     char model[32];
     UInt32 plugin, pluginCode;              /* via-pmu-99: its data and its code */
     long words;                             /* changed in it */
-    long genericDrivers, ourDrivers;        /* screen drivers found */
+    long genericDrivers, genericOpen, ourDrivers;       /* screen drivers found */
     UInt32 holdBefore, holdAfter;           /* reasons not to sleep, counted by the Power Manager */
     long ethernet;                          /* 1 changed, 2 was so already, 0 not found, or an error */
     UInt32 requests, demands, wakes;        /* seen in the sleep queue */

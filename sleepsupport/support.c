@@ -141,10 +141,10 @@ static Boolean LookAtDisplays(void)
         DriverDescription description;
         text[0] = 0;
         if (information((DriverRefNum)~i, &unit, &flags, &opened, text, &device, &place, &fragment, &entry, &description) != noErr) continue;
-        if (opened == 0) continue;
-        if (IsNamed(text, "\p.Display_Snowy")) gStatus.ourDrivers++;
+        if (IsNamed(text, "\p.Display_Snowy") && opened) gStatus.ourDrivers++;
         if (IsNamed(text, "\p.Display_Video_Apple_COFB")) {
             gStatus.genericDrivers++;
+            gStatus.genericOpen = opened;
             if (InRAM((UInt32)entry)) gGenericCode = L((UInt32)entry) - 0x33C;      /* DoDriverIO */
         }
     }
@@ -231,7 +231,7 @@ static long Start(void)
     gStatus.ethernet = ShortenEthernet();
     if (generic == 1) {                     /* last of all: the driver no longer takes its hold, and the one it has goes */
         Change(gGenericCode, kGenericVideo, COUNT(kGenericVideo));
-        if (gStatus.holdBefore) gAcknowledge(false);
+        if (gStatus.genericOpen && gStatus.holdBefore) gAcknowledge(false);
     }
     gStatus.holdAfter = L(L(0xD18) + 0x538);
     return kSupportReady;

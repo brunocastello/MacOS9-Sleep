@@ -101,6 +101,7 @@ static void Support(void)
     Item("  words changed", (UInt32)s->words);
     Item("  our screen driver", (UInt32)s->ourDrivers);
     Item("  generic screen drivers", (UInt32)s->genericDrivers);
+    Item("    times open", (UInt32)s->genericOpen);
     Item("  hold before", s->holdBefore);
     Item("  hold after", s->holdAfter);
     Item("  hold now", *(volatile UInt32 *)(*(volatile UInt32 *)0xD18 + 0x538));
