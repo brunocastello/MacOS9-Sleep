@@ -120,4 +120,18 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
 3. Radeon: our ndrv needs a power handler that saves the registers and starts the chip again. Linux
    `radeon_reinitialize_M10` is the reference for this family. That file is GPL-2.0 and MacOS9-Video is MIT: keep any code
    derived from it in its own GPL file, and decide with the user before anything is merged into the public repo.
+   **State 2026-12-27: 2 and 3 are written, commit e059822, NOT tested, no ROM built yet.** `video/radeonwake.c` (GPL-2.0),
+   `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/` (Control 201 runs the display's
+   sleep and wake with the Mac awake; Status 202 only reports). To do, in order:
+   a. CI run 52051831310: read its result and warnings; check the ndrv's imports (each must exist in the ROM:
+      `AddDevicePowerHandler`, `DelayForHardware` in DriverServicesLib, `ExpMgrConfig*` in PCILib; ROM drivers import
+      them the same way).
+   b. Review radeonwake.c against Linux once more; check the USB / display / backlight handler priorities (table
+      'generic' in NativePowerMgrLib, 68 bytes an entry, priority at +64).
+   c. Build a test ROM: the current ROM source with only snowy.pef replaced. WITHOUT `tools/patch_sleep.py`, so real
+      sleep stays refused. Deliver with WakeTest, Multiprocessing folder OUT.
+   d. Only after WakeTest passes: a ROM with patch_sleep.py too.
+   The iBook's keyboard and trackpad are on usb@1A (Intrepid); usb@1B, usb@1B,1 are the NEC's OHCI, usb@1B,2 its EHCI. A
+   PowerBook5,4 (same CPU, Radeon 9700) sleeps and wakes under OS 9 with MacOS9-Sleep-Assistant 1.1, a patched ROM and a
+   patched CPU plugin; there ATI's own driver restarts the chip once its PCI settings are back.
 4. Only then a first sleep test, with the plugin in. Until then: lid open, no Sleep.
