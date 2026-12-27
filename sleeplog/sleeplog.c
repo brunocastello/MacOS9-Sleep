@@ -23,7 +23,6 @@
 #include <Processes.h>
 #include <Timer.h>
 #include <Memory.h>
-#include "../video/sleeptest.h"
 #include "../sleepsupport/sleepsupport.h"
 #include "tp_shared.h"         /* from MacOS9-Trackpad, MIT */
 
@@ -92,7 +91,8 @@ static void Pause(UInt32 ticks)
 }
 static void Beeps(int n) { while (n-- > 0) { SysBeep(10); Pause(40); } }
 
-static SleepReport gReport;
+static DriverReport gReport;
+static DisplayReport gDisplay;
 static UsbWakeReport gUsb;
 
 static void Support(void)
@@ -126,6 +126,7 @@ static void Support(void)
     Item("  system heap from", s->zoneFrom);
     Item("  system heap to", s->zoneTo);
     if (s->usb) s->usb(false, &gUsb);
+    if (s->display) s->display(&gDisplay);
 }
 static ConstStr255Param gVerdict = "\pClick or press a key to quit.";
 
@@ -136,24 +137,18 @@ static Boolean Look(void)
     Item("driver's report: error", (UInt32)(long)err);
     Support();
     if (err != noErr) return false;
-    Item("power handler: error", (UInt32)gReport.handlerError);
-    Item("display handlers behind ours", (UInt32)gReport.behind);
-    for (i = 0; i < gReport.behind && i < 4; i++) {
-        int k;
-        Item("  code", gReport.other[i].code);
-        Item("    refCon", gReport.other[i].refCon);
-        Item("    our display", gReport.other[i].ours);
-        for (k = 0; k < 8; k++) Item("    ", gReport.other[i].words[k]);
-    }
-    Item("sleeps", gReport.sleeps);
-    Item("wakes", gReport.wakes);
-    Item("card lost its power", gReport.lost);
+    Item("driver left the card", gReport.leaves);
+    Item("driver came back", gReport.returns);
+    Item("power handler: error", (UInt32)gDisplay.handlerError);
+    Item("display handlers behind ours", (UInt32)gDisplay.handlers);
+    Item("sleeps", gDisplay.sleeps);
+    Item("wakes", gDisplay.wakes);
+    Item("card lost its power", gDisplay.lost);
+    Item("card not started again", gDisplay.waiting);
     Item("NEC lost its settings", gUsb.lost);
     Item("NEC set up again", gUsb.restored);
-    Item("memory table: words", (UInt32)gReport.tableCount);
-    for (i = 0; i < 8; i++) Item("  ", gReport.table[i]);
-    Put("card's PCI settings\r");
-    for (i = 0; i < 16; i++) Item("  ", gReport.config[i]);
+    Item("card's PCI settings written back", gDisplay.configWritten);
+    for (i = 0; i < 16; i++) Item("  ", gDisplay.config[i]);
     Item("power handlers", (UInt32)gUsb.handlers);
     for (i = 0; i < gUsb.handlers && i < 32; i++) {
         Bytes(gUsb.entry[i].type, 15);
@@ -181,7 +176,7 @@ static Boolean Look(void)
             for (k = 0; k < 4; k++) { Item("    port before", s->nec[i].before[k]); Item("      after", s->nec[i].after[k]); }
         }
     }
-    return gReport.tableCount >= 2;
+    return true;
 }
 
 static Boolean Stop(UInt32 ticks)              /* waits; true if a key was pressed */
@@ -599,7 +594,7 @@ static Boolean Run(void)
     Sample();
     Records();
     (void)Save();
-    sleeps = gReport.sleeps;
+    sleeps = gReport.leaves;
     {
         OSErr err;
         UInt32 t = DiskRead(&err);
@@ -618,7 +613,7 @@ static Boolean Run(void)
     Folder(kControlPanelFolderType, "Control Panels");
     Folder(kStartupFolderType, "Startup Items");
     (void)Call(false, kSleepReportCode, &gReport);
-    if (gReport.sleeps == sleeps) Put("the driver did not see a sleep\r");
+    if (gReport.leaves == sleeps) Put("the driver did not see a sleep\r");
     Say("\pAwake. Keep moving the cursor for 12 seconds.", "\pTwo beeps when it is over.");
     Put("\rafter\r");
     for (i = 0; i < 12; i++) {

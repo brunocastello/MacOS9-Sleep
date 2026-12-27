@@ -10,7 +10,7 @@
  * picture are saved as they are instead of being computed; every wait has an end; MC_READ_CNTL_CD and HDP_DEBUG no
  * longer share one place in the saved registers.
  *
- * This file, and a driver built with it, are under the GPL, version 2. The rest of the driver is MIT.
+ * This file, and Sleep Support, which is built with it, are under the GPL, version 2.
  */
 #include <DriverServices.h>
 #include "radeonregs.h"
@@ -582,7 +582,7 @@ Boolean RadeonWake(volatile UInt8 *memory, const UInt32 *table, int count, Boole
     return true;
 }
 
-void RadeonLight(void) { OUTREG(LVDS_GEN_CNTL, gSaved.reg[R_LVDS_GEN]); }
+UInt32 RadeonLight(void) { return gSaved.reg[R_LVDS_GEN]; }
 
 /* For the test: how many saved registers do not hold their value now, and the first few of them.
  * The kind is in the high half: 1 clock, 2 register, 3 memory controller, 4 picture. */

@@ -5,7 +5,7 @@ code, part = open(loader, 'rb').read(), open(pef, 'rb').read()
 assert len(code) > 32 and part[:12] == b'Joy!peffpwpc'
 text = lambda s: bytes([len(s)]) + s.encode('mac_roman')
 SYS_LOCKED = 0x40 | 0x10
-vers = lambda long: bytes([1, 0, 0x20, 2]) + struct.pack('>H', 0) + text(version) + text(long)     # 1.0d2, development
+vers = lambda long: bytes([1, 0, 0x20, 3]) + struct.pack('>H', 0) + text(version) + text(long)     # 1.0d3, development
 items = [(b'INIT', 0, SYS_LOCKED, code), (b'SlpP', 128, 0, part),
          (b'vers', 1, 0, vers(version + ', sleep for Macs without official Mac OS 9 support')), (b'vers', 2, 0, vers('Mac OS 9 on newer Macs'))]
 data, refs = b'', {}

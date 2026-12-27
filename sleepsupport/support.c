@@ -119,6 +119,7 @@ static Boolean IsNamed(ConstStr255Param a, ConstStr255Param b)
     return true;
 }
 static UInt32 gGenericCode;
+static short gOurs;                         /* our screen driver's number */
 static Boolean LookAtDisplays(void)
 {
     CFragConnectionID id;
@@ -141,7 +142,7 @@ static Boolean LookAtDisplays(void)
         DriverDescription description;
         text[0] = 0;
         if (information((DriverRefNum)~i, &unit, &flags, &opened, text, &device, &place, &fragment, &entry, &description) != noErr) continue;
-        if (IsNamed(text, "\p.Display_Snowy") && opened) gStatus.ourDrivers++;
+        if (IsNamed(text, "\p.Display_Snowy") && opened) { gStatus.ourDrivers++; gOurs = (short)~i; }
         if (IsNamed(text, "\p.Display_Video_Apple_COFB")) {
             gStatus.genericDrivers++;
             gStatus.genericOpen = opened;
@@ -149,6 +150,20 @@ static Boolean LookAtDisplays(void)
         }
     }
     return true;
+}
+
+/* Our screen driver, if it is one that leaves the chip to us. */
+static Boolean AskDriver(void)
+{
+    static SleepPartner partner;
+    SleepPartner *to = &partner;
+    CntrlParam pb;
+    int i;
+    for (i = 0; i < (int)sizeof(pb); i++) ((char *)&pb)[i] = 0;
+    pb.ioCRefNum = gOurs;
+    pb.csCode = kSleepPartnerCode;
+    *(SleepPartner **)pb.csParam = to;
+    return PBStatusSync((ParmBlkPtr)&pb) == noErr && DisplayUse(&partner);
 }
 
 /* ---- the Ethernet driver ---- */
@@ -177,8 +192,8 @@ static pascal long OnSleep(long message, SleepQRecPtr record)
 {
     (void)record;
     switch ((short)message) {
-    case sleepRequest: gStatus.requests++; UsbWakePrepare(true, NULL); break;
-    case sleepDemand:  gStatus.demands++;  UsbWakePrepare(true, NULL); break;
+    case sleepRequest: gStatus.requests++; UsbWakePrepare(true, NULL); DisplayPrepare(); break;
+    case sleepDemand:  gStatus.demands++;  UsbWakePrepare(true, NULL); DisplayPrepare(); break;
     case sleepWakeUp:  gStatus.wakes++; break;
     }
     return 0;
@@ -200,6 +215,7 @@ static long Start(void)
     if (!LookAtDisplays()) return kSupportNoDisplayDriver;
 #ifndef SLEEP_SUPPORT_EMULATOR
     if (gStatus.ourDrivers != 1) return kSupportNoDisplayDriver;
+    if (!AskDriver()) return kSupportOldDisplayDriver;
 #endif
     if (gStatus.genericDrivers > 1) return kSupportOtherSecondDisplay;
     generic = gStatus.genericDrivers ? Check(gGenericCode, kGenericVideo, COUNT(kGenericVideo)) : 2;
@@ -230,6 +246,7 @@ static pascal void Entry(void)
     THz zone = SystemZone();
     gStatus.magic = kSupportMagic;
     gStatus.usb = UsbWakePrepare;
+    gStatus.display = DisplayGetReport;
     gStatus.here = (UInt32)&gStatus;
     gStatus.zoneFrom = (UInt32)zone;
     gStatus.zoneTo = (UInt32)zone->bkLim;

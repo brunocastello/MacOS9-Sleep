@@ -1,7 +1,7 @@
 /* Video driver for the ATI Mobility Radeon 9550 (ATY,M12) of the 12" iBook G4 mid 2005, Mac OS 9.
  * The panel's own resolution and three smaller ones that the card's scaler stretches over it; each in 256,
  * thousands and millions. The panel's timings are never touched.
- * Sleep: radeonwake.c (GPL). The rest of it is the extension Sleep Support.
+ * A sleep of the whole Mac is the business of the extension Sleep Support; see partner.h for this driver's part.
  * Written with the help of Claude (Anthropic). */
 #include <VideoServices.h>
 #include <Video.h>
@@ -11,10 +11,8 @@
 #include <NameRegistry.h>
 #include <Devices.h>
 #include <Errors.h>
-#include <PCI.h>
-#include <Power.h>
 #include "diag.h"
-#include "sleeptest.h"
+#include "partner.h"
 
 #define CRTC_GEN_CNTL   0x0050
 #define PALETTE_INDEX   0x00B0
@@ -70,14 +68,11 @@ static struct {
     /* a sleep of the whole Mac */
     RegEntryID card;                        /* the display node's parent: the PCI function */
     volatile Boolean asleep;                /* the card may be without power: nothing may touch it */
-    Boolean configSaved, pictureSaved, lightWaits;
-    UInt32 config[16], table[64], tableCount;
+    Boolean pictureSaved, lightWaits;
+    UInt32 table[64], tableCount;
     UInt32 waitingLight[3];
     UInt32 *picture;                        /* the screen's contents during the sleep */
-    UInt32 sleeps, wakes, lost, configWritten;
-    Boolean enlisted;                       /* our power handler is in the Power Manager's list */
-    Boolean added;                          /* as an entry of its own */
-    long handlerError;
+    UInt32 leaves, returns;
 } g;
 
 static Diag gDiag;
@@ -318,65 +313,6 @@ static OSStatus InitVideo(const RegEntryID *node)
     return noErr;
 }
 
-static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *node);
-/* Something in the system adds a "display" handler for each display before we can, and the Power Manager takes one per
- * node (WakeTest, 2026-12-27: -13006). So ours stands in front of those: the card goes off after the last of them has
- * gone to sleep and is back before the first of them wakes; either could touch it. */
-typedef OSStatus (*PowerProc)(UInt32 message, void *param, UInt32 refCon, RegEntryID *node);
-#define Low(a) (*(volatile UInt32 *)(a))
-#define kPowerGlobals 0xD18UL
-#define kMaxHandlers 4
-static struct { UInt32 entry; PowerProc original; Boolean slept; } gBehind[kMaxHandlers];
-static int gBehindCount;
-
-static Boolean Sane(UInt32 a) { return a >= 0x3000 && a < 0x80000000UL && !(a & 3); }
-static Boolean SaneCode(UInt32 a) { return Sane(a) || (a >= 0xFFC00000UL && !(a & 3)); }
-
-/* Puts Power in front of every display handler that is there now; harmless to repeat. */
-static void Adopt(void)
-{
-    UInt32 globals = Low(kPowerGlobals), e, mine = Low((UInt32)Power);
-    int n, k;
-    if (!Sane(globals)) return;
-    for (e = Low(globals + 0x308), n = 0; Sane(e) && n < 64; e = Low(e), n++) {
-        const char *type = (const char *)(e + 0x28), *want = "display";
-        UInt32 proc = Low(e + 4);
-        for (k = 0; k < 8 && type[k] == want[k]; k++) {}
-        if (k < 8 || proc == (UInt32)Power || (Low(e + 8) & 1) || !SaneCode(proc) || !SaneCode(Low(proc))) continue;
-        if (gBehindCount == kMaxHandlers) break;
-        /* a copy of this driver that was replaced: its record of the card is not ours, so it is left out */
-        for (k = 0; k < 8 && Low(Low(proc) + 4 * k) == Low(mine + 4 * k); k++) {}
-        gBehind[gBehindCount].entry = e;
-        gBehind[gBehindCount].original = k == 8 ? 0 : (PowerProc)proc;
-        gBehind[gBehindCount].slept = false;
-        gBehindCount++;
-        Low(e + 4) = (UInt32)Power;
-    }
-}
-
-static void GiveBack(void)
-{
-    int i;
-    for (i = 0; i < gBehindCount; i++)
-        if (Low(gBehind[i].entry + 4) == (UInt32)Power && gBehind[i].original) Low(gBehind[i].entry + 4) = (UInt32)gBehind[i].original;
-    gBehindCount = 0;
-}
-
-/* The display opens early in startup. Until the Power Manager has its globals, adding a handler would write to low
- * memory: tried again at each Control call. */
-static void Enlist(void)
-{
-    if (g.enlisted) return;
-    g.handlerError = 1;
-    if (!Sane(Low(kPowerGlobals))) return;
-    Adopt();
-    if (gBehindCount == 0) {
-        g.handlerError = AddDevicePowerHandler(&g.node, Power, 0, "display");
-        g.added = g.handlerError == noErr;
-    } else g.handlerError = noErr;
-    g.enlisted = g.handlerError == noErr;
-}
-
 static OSStatus OpenVideo(void)
 {
     if (g.running) return noErr;
@@ -384,7 +320,6 @@ static OSStatus OpenVideo(void)
     if (VSLNewInterruptService(&g.node, kVBLInterruptServiceType, &g.vbl) != noErr) g.vbl = 0;
     g.running = g.interrupts = true;
     Restart();
-    Enlist();
     return noErr;
 }
 
@@ -396,9 +331,6 @@ static OSStatus CloseVideo(void)
     (void)CancelTimer(g.timer, &remaining);
     if (g.vbl) (void)VSLDisposeInterruptService(g.vbl);
     g.vbl = 0;
-    GiveBack();
-    if (g.added) (void)RemoveDevicePowerHandler(&g.node);
-    g.enlisted = g.added = false;
     RestoreTiling();
     return noErr;
 }
@@ -543,106 +475,60 @@ static void MakeRoom(void)
     if (!g.picture) g.picture = PoolAllocateResident((ByteCount)PictureWords(32) * 4, false);
 }
 
-static void GoToSleep(void)
+/* partner.h: called by Sleep Support */
+static void Ready(void)
+{
+    g.wantInterrupts = g.interrupts;
+    MakeRoom();
+}
+static void Leave(void)
 {
     volatile UInt32 *from = (volatile UInt32 *)Base();
     long i, n = PictureWords(g.depth);
     if (g.asleep) return;
     g.asleep = true;
     g.lightWaits = false;
-    g.sleeps++;
-    MakeRoom();
+    g.leaves++;
     g.pictureSaved = g.picture != 0;
     if (g.pictureSaved) for (i = 0; i < n; i++) g.picture[i] = from[i];
-    g.configSaved = true;
-    for (i = 0; i < 16; i++)
-        if (ExpMgrConfigReadLong(&g.card, (LogicalAddress)(i * 4), &g.config[i]) != noErr) g.configSaved = false;
-    RadeonSleep(g.regs);
 }
-
-/* The PCI settings first: until they are back the card does not answer, and touching it would hang the Mac.
- * On any doubt the card is left alone: the screen stays dark, the Mac goes on. */
-static Boolean ConfigBack(void)
-{
-    static const UInt8 order[] = { 3, 4, 5, 6, 7, 8, 9, 12, 13, 15, 1 };
-    UInt32 v = 0;
-    int k;
-    g.configWritten = 0;
-    if (!g.configSaved || ExpMgrConfigReadLong(&g.card, (LogicalAddress)0, &v) != noErr || v != g.config[0]) return false;
-    for (k = 0; k < (int)sizeof(order); k++) {
-        int i = order[k];
-        UInt32 mask = i == 1 || i == 3 ? 0xFFFF : 0xFFFFFFFF;       /* not the status bits, not the self-test */
-        if (ExpMgrConfigReadLong(&g.card, (LogicalAddress)(i * 4), &v) != noErr) return false;
-        if ((v & mask) == (g.config[i] & mask)) continue;
-        if (ExpMgrConfigWriteLong(&g.card, (LogicalAddress)(i * 4), g.config[i] & mask) != noErr) return false;
-        g.configWritten++;
-    }
-    if (ExpMgrConfigReadLong(&g.card, (LogicalAddress)4, &v) != noErr || !(v & 2)) return false;
-    for (k = 4; k <= 6; k++)
-        if (ExpMgrConfigReadLong(&g.card, (LogicalAddress)(k * 4), &v) != noErr || v != g.config[k]) return false;
-    return true;
-}
-
-static Boolean WakeUp(Boolean restart)
+static void Back(Boolean lost, UInt32 light)
 {
     volatile UInt32 *to = (volatile UInt32 *)Base();
     long i, n = PictureWords(g.depth);
-    Boolean lost;
-    UInt32 v;
-    if (!g.asleep || !ConfigBack()) return false;
-    lost = RadeonLostPower();
-    if (lost) g.lost++;
-    lost = lost || restart;
-    if (!RadeonWake(g.memory, g.table, (int)g.tableCount, lost)) return false;
+    if (!g.asleep) return;
     if (lost) {
         if (g.pictureSaved) for (i = 0; i < n; i++) to[i] = g.picture[i];
         else FillGray(g.depth);
         __asm__ volatile("eieio");
         LoadPalette();
     }
-    RadeonLight();
+    SetReg(LVDS_GEN_CNTL, light);
     g.asleep = false;
-    v = Reg(LVDS_GEN_CNTL);
-    SetReg(LVDS_GEN_CNTL, g.dark ? v & ~(kLightPulse | kLightOn) : v | kLightPulse | kLightOn);
+    SetReg(LVDS_GEN_CNTL, g.dark ? light & ~(kLightPulse | kLightOn) : light | kLightPulse | kLightOn);
     if (g.lightWaits) SetLight((const PanelLight *)g.waitingLight);
-    g.wakes++;
-    return true;
+    g.returns++;
+    if (g.wantInterrupts && !g.interrupts) { g.offAtWake++; g.interrupts = true; }
+    Restart();
 }
+static void Settled(void) { if (!g.asleep) KeepTicking(); }
 
-static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *node)
+static OSStatus Partner(SleepPartner *p)
 {
-    PowerProc original = 0;
-    OSStatus err = noErr;
-    int i, me = -1;
-    for (i = 0; i < gBehindCount; i++) if (gBehind[i].entry == (UInt32)node - 0x14) me = i;
-    if (me >= 0) original = gBehind[me].original;
-    switch (message) {
-    case kSleepRequest:                     /* everyone is asked before anyone sleeps */
-        Adopt();
-        for (i = 0; i < gBehindCount; i++) gBehind[i].slept = false;
-        g.wantInterrupts = g.interrupts;
-        MakeRoom();
-        return original ? original(message, param, refCon, node) : noErr;
-    case kSleepDemand:
-        if (original) err = original(message, param, refCon, node);
-        if (me >= 0) gBehind[me].slept = true;
-        for (i = 0; i < gBehindCount && gBehind[i].slept; i++) {}
-        if (i == gBehindCount) GoToSleep();
-        return err;
-    case kSleepWakeUp:
-        for (i = 0; i < gBehindCount; i++) gBehind[i].slept = false;
-        if (WakeUp(false)) {
-            if (g.wantInterrupts && !g.interrupts) { g.offAtWake++; g.interrupts = true; }
-            Restart();
-        }
-        err = original ? original(message, param, refCon, node) : noErr;
-        if (!g.asleep) KeepTicking();
-        return err;
-    case kSleepRevoke:
-        return original ? original(message, param, refCon, node) : noErr;
-    default:
-        return original ? original(message, param, refCon, node) : kPowerMgtMessageNotHandled;
-    }
+    if (!p || !g.running) return statusErr;
+    p->magic = kPartnerMagic;
+    p->chip = kChipRV350;
+    p->regs = g.regs;
+    p->memory = g.memory;
+    p->table = g.table;
+    p->tableCount = (long)g.tableCount;
+    p->card = &g.card;
+    p->display = &g.node;
+    p->ready = Ready;
+    p->leave = Leave;
+    p->back = Back;
+    p->settled = Settled;
+    return noErr;
 }
 
 /* While the card sleeps, requests are remembered or let go; none may reach it. */
@@ -662,45 +548,16 @@ static OSStatus WhileAsleep(short code, const void *p)
     return noErr;
 }
 
-static OSStatus Cycle(SleepCycle *c)
+static OSStatus Report(DriverReport *r)
 {
-    if (!c || g.asleep) return paramErr;
-    GoToSleep();
-    (void)DelayForHardware(DurationToAbsolute(500 * durationMillisecond));
-    c->woke = WakeUp(c->restart != 0);
-    c->pictureKept = g.pictureSaved;
-    c->configRead = g.configSaved;
-    c->configWritten = g.configWritten;
-    c->different = c->woke ? RadeonCompare(c->first, kDifferences) : -1;
-    return noErr;
-}
-
-static OSStatus Report(SleepReport *r)
-{
-    int i;
     if (!r) return paramErr;
-    r->handlerError = g.handlerError;
-    r->tableCount = (long)g.tableCount;
-    for (i = 0; i < 8; i++) r->table[i] = g.table[i];
-    for (i = 0; i < 16; i++)
-        if (ExpMgrConfigReadLong(&g.card, (LogicalAddress)(i * 4), &r->config[i]) != noErr) r->config[i] = 0xEEEEEEEE;
-    r->sleeps = g.sleeps;
-    r->wakes = g.wakes;
-    r->lost = g.lost;
+    r->leaves = g.leaves;
+    r->returns = g.returns;
     r->frames = g.frames;
     r->interrupts = g.interrupts;
     r->timerError = (UInt32)g.timerError;
     r->revived = g.revived;
     r->offAtWake = g.offAtWake;
-    r->behind = gBehindCount;
-    for (i = 0; i < kMaxHandlers; i++) {
-        UInt32 proc = i < gBehindCount ? (UInt32)gBehind[i].original : 0;
-        r->other[i].proc = proc;
-        r->other[i].code = proc ? Low(proc) : 0;
-        r->other[i].refCon = i < gBehindCount ? Low(gBehind[i].entry + 0xC) : 0;
-        r->other[i].ours = i < gBehindCount && RegistryEntryIDCompare((RegEntryID *)(gBehind[i].entry + 0x14), &g.node);
-        { int k; for (k = 0; k < 8; k++) r->other[i].words[k] = proc ? Low(Low(proc) + 4 * k) : 0; }
-    }
     return noErr;
 }
 
@@ -709,10 +566,8 @@ static OSStatus DoControl(short code, void *p)
 {
     Note(code, p);
     if (g.asleep) return WhileAsleep(code, p);
-    if (g.running) { Enlist(); KeepTicking(); }
+    if (g.running) KeepTicking();
     switch (code) {
-    case kSleepCycleCode:
-        return Cycle(p);
     case cscKillIO:
         return noErr;
     case cscSetMode: {
@@ -776,6 +631,8 @@ static OSStatus DoStatus(short code, void *p)
     switch (code) {
     case kSleepReportCode:
         return g.asleep ? statusErr : Report(p);
+    case kSleepPartnerCode:
+        return g.asleep ? statusErr : Partner(p);
     case kDiagCode: {
         Diag *to = *(Diag **)&p;
         if (g.asleep) return statusErr;

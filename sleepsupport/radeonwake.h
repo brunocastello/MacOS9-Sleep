@@ -5,5 +5,5 @@ void RadeonSleep(volatile UInt8 *regs);         /* saves the chip and turns the 
 Boolean RadeonLostPower(void);
 /* lost: start the chip from nothing (the memory's contents are gone). The panel comes back without its light. */
 Boolean RadeonWake(volatile UInt8 *memory, const UInt32 *table, int count, Boolean lost);
-void RadeonLight(void);                         /* the light as it was */
+UInt32 RadeonLight(void);                       /* LVDS_GEN_CNTL as it was: the picture's owner writes it, once the picture is back */
 int RadeonCompare(RadeonDifference *to, int room);

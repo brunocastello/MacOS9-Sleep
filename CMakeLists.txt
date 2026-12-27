@@ -21,15 +21,11 @@ target_link_libraries(LightLog NameRegistryLib)
 add_application(HoldOwner holdowner/holdowner.c TYPE "APPL" CREATOR "SlpH")
 target_link_libraries(HoldOwner NameRegistryLib)
 
-add_application(WakeTest waketest/waketest.c TYPE "APPL" CREATOR "SlpW")
-target_link_libraries(WakeTest NameRegistryLib)
-
 add_application(SleepLog sleeplog/sleeplog.c sleeplog/sleeplog.r TYPE "APPL" CREATOR "SlpG")
 target_link_libraries(SleepLog NameRegistryLib /tmp/InterfacesAndLibraries/Libraries/PPCLibraries/CursorDevicesGlue.o)
 
 # the driver as an ndrv: no runtime library, linked as classicvirtio does (video/ndrv.lds, MIT)
-# radeonwake.c is GPL-2.0, so the built driver is too
-add_library(snowy SHARED video/snowy.c video/radeonwake.c)
+add_library(snowy SHARED video/snowy.c)
 target_compile_options(snowy PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns --param=min-pagesize=0)
 set_target_properties(snowy PROPERTIES
     LINK_FLAGS "-T ${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.lds -Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/video/ndrv.exp -Wl,--gc-sections -Wl,--gc-keep-exported")
@@ -38,10 +34,10 @@ add_custom_command(OUTPUT snowy.pef COMMAND ${MAKE_PEF} libsnowy.so -o snowy.pef
 add_custom_target(snowypef ALL DEPENDS snowy.pef)
 
 # the extension Sleep Support: a 68K INIT (built before, see sleepsupport/CMakeLists.txt) that loads this PowerPC part;
-# tools/mkext.py puts the two together
+# tools/mkext.py puts the two together. radeonwake.c is GPL-2.0, so the extension is too
 foreach(kind "" "Emulator")
     set(lib support${kind})
-    add_library(${lib} SHARED sleepsupport/support.c sleepsupport/usbwake.c)
+    add_library(${lib} SHARED sleepsupport/support.c sleepsupport/usbwake.c sleepsupport/display.c sleepsupport/radeonwake.c)
     target_compile_options(${lib} PRIVATE -Os -ffunction-sections -fdata-sections -fno-builtin -fno-tree-loop-distribute-patterns --param=min-pagesize=0)
     if(kind)
         target_compile_definitions(${lib} PRIVATE SLEEP_SUPPORT_EMULATOR)
