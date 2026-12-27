@@ -1,4 +1,4 @@
-From e0dadb2c606d2437231fd6dac5de9b2f3ab2709a Mon Sep 17 00:00:00 2001
+From ab1f07c7ac89dcab64908bf93f4d3fd5413ec232 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Bruno=20Castell=C3=B3?=
  <23453202+brunocastello@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 13:12:07 -0300
@@ -10,12 +10,13 @@ Bluetooth stayed dead: the reads posted before the sleep never completed.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- src/bt_a2dp.c    | 12 ++++++++-
- src/bt_a2dp.h    |  1 +
- src/bt_btstack.c | 28 +++++++++++++++++++++
- src/bt_probe.c   | 63 ++++++++++++++++++++++++++++++++++++++++++++++--
- src/bt_pump.h    |  1 +
- 5 files changed, 102 insertions(+), 3 deletions(-)
+ src/bt_a2dp.c           | 12 ++++++-
+ src/bt_a2dp.h           |  1 +
+ src/bt_btstack.c        | 44 +++++++++++++++++++++++++
+ src/bt_probe.c          | 72 +++++++++++++++++++++++++++++++++++++++--
+ src/bt_pump.h           |  4 +++
+ src/hci_transport_os9.c | 13 ++++++++
+ 6 files changed, 143 insertions(+), 3 deletions(-)
 
 diff --git a/src/bt_a2dp.c b/src/bt_a2dp.c
 index ccbdd5d..d1bcf15 100644
@@ -57,10 +58,18 @@ index 68f18f4..54d7a58 100644
  unsigned long BT_AvStop(void);
  void  BT_AvGone(void);                                      /* the adapter or the driver goes */
 diff --git a/src/bt_btstack.c b/src/bt_btstack.c
-index 64d8ea8..7e7366c 100644
+index 64d8ea8..d77c220 100644
 --- a/src/bt_btstack.c
 +++ b/src/bt_btstack.c
-@@ -5601,6 +5601,34 @@ int BT_DisconnectByAddr(unsigned long hi, unsigned long lo)
+@@ -1290,6 +1290,7 @@ void BT_TryScanEnableProbe(void)
+      * answers is already answered -- we were plainly reachable -- so there is nothing
+      * to lose by standing down and a run to lose by not. */
+     if (gLastConnHandle != 0) return;
++    if (gBtSleeping) return;                /* the answer would be lost: BT_CommandsQuiet */
+     if ((tick++ % 50) != 0) return;
+     rc = hci_send_cmd(&bt_read_scan_enable);
+     gScanEnaRc = 0x100UL | (unsigned long)rc;
+@@ -5601,6 +5602,49 @@ int BT_DisconnectByAddr(unsigned long hi, unsigned long lo)
      return 1;
  }
  
@@ -92,11 +101,26 @@ index 64d8ea8..7e7366c 100644
 +    return n;
 +}
 +
++/* Around a sleep. A command whose answer comes while the Mac goes to sleep never gets one:
++ * the iBook's module took a Read_Scan_Enable then, and afterwards every call of the gamepad
++ * went unanswered (Connection Complete 0x10, three times; 2026-12-27). */
++int BT_CommandsQuiet(void)
++{
++    return !gHciReady || hci_can_send_command_packet_now();
++}
++
++extern void BT_InjectCommandCredit(void);
++void BT_CreditAfterSleep(void)
++{
++    if (gHciReady && hci_get_state() == HCI_STATE_WORKING
++        && !hci_can_send_command_packet_now() && BT_CanSendCommand()) BT_InjectCommandCredit();
++}
++
  int BT_DeleteStoredKey(unsigned long hi, unsigned long lo)
  {
      bd_addr_t addr;
 diff --git a/src/bt_probe.c b/src/bt_probe.c
-index b384cf9..cb69f13 100644
+index b384cf9..1e35fee 100644
 --- a/src/bt_probe.c
 +++ b/src/bt_probe.c
 @@ -2280,6 +2280,7 @@ static void ConfigStepAny (USBPB *pb);
@@ -107,13 +131,15 @@ index b384cf9..cb69f13 100644
  static void AclInCompletion  (USBPB *pb);
  static void AclOutCompletion (USBPB *pb);
  static void ConfigDone    (void);
-@@ -2295,6 +2296,14 @@ static void    ClearStall(USBPipeRef pipe, short whichCounter);
+@@ -2295,6 +2296,16 @@ static void    ClearStall(USBPipeRef pipe, short whichCounter);
   * and cleared on every new bind; see the long note at ClearStall. */
  static Boolean gDeviceGone = false;
  
 +/* ---- sleep ---- see BT_DropForSleep and BT_SleepTick */
 +static volatile int  gSleepDrop;           /* the timer is dropping links for a sleep      */
 +static int           gWakeLook;            /* timer ticks left before the readers' check   */
++static int           gCreditLook;          /* and before that of the lost answer           */
++volatile int         gBtSleeping;          /* from the demand to that check                */
 +static unsigned long gWakeIntSeen, gWakeAclSeen;       /* completions at the wake          */
 +static unsigned long gIntDone, gAclDone;               /* completions, all of them         */
 +static Boolean       gAclReadOut;          /* see ArmAclRead */
@@ -122,7 +148,7 @@ index b384cf9..cb69f13 100644
  /* ⚠ How many ACL links the controller currently reports. The ACL reader is only
   * re-armed while this is nonzero -- see the long note in AclInCompletion. Maintained
   * from HCI connection/disconnection complete, so it is the controller's view rather
-@@ -3041,6 +3050,33 @@ static void BT_ServiceMailbox(void)
+@@ -3041,6 +3052,38 @@ static void BT_ServiceMailbox(void)
      }
  }
  
@@ -130,20 +156,25 @@ index b384cf9..cb69f13 100644
 + * from the completions.
 + *
 + * The check after a wake: on the iBook G4 the module still answered commands, but the
-+ * reads posted before the sleep never completed, with no error (2026-12-27). If neither
-+ * reader has completed anything a second after the wake, both reads are taken back and
-+ * posted again. An idle reader looks the same, and taking its read back loses nothing: the
++ * reads posted before the sleep never completed, with no error (2026-12-27). A reader that
++ * has completed nothing a second after the wake has its read taken back and posted again. An idle reader looks the same, and taking its read back loses nothing: the
 + * module keeps what it has until it is asked. Posted again a tick later, not in the
 + * completion, which may run inside the abort. */
 +static void BT_SleepTick(void)
 +{
-+    if (gSleepDrop && BT_DropForSleep() == 0) gSleepDrop = 0;
-+    if (gWakeLook > 0 && --gWakeLook == 0 && gIntDone == gWakeIntSeen && gAclDone == gWakeAclSeen) {
-+        if (gIntPipe != 0) {
++    /* Links down and no command waiting for its answer, for three turns in a row. */
++    if (gSleepDrop) {
++        if (BT_DropForSleep() != 0 || !BT_CommandsQuiet()) gSleepDrop = 1;
++        else if (++gSleepDrop > 3) gSleepDrop = 0;
++    }
++    /* Later than the reads: an answer the module still holds comes first. */
++    if (gCreditLook > 0 && --gCreditLook == 0) { gBtSleeping = 0; BT_CreditAfterSleep(); }
++    if (gWakeLook > 0 && --gWakeLook == 0) {
++        if (gIntPipe != 0 && gIntDone == gWakeIntSeen) {
 +            gIntKick = 1;
 +            if (USBAbortPipeByReference(gIntPipe) != noErr && gIntKick == 1) gIntKick = 0;
 +        }
-+        if (gBulkIn != 0 && gAclReadOut) {
++        if (gBulkIn != 0 && gAclReadOut && gAclDone == gWakeAclSeen) {
 +            gAclKick = 1;
 +            if (USBAbortPipeByReference(gBulkIn) != noErr && gAclKick == 1) gAclKick = 0;
 +        }
@@ -156,7 +187,7 @@ index b384cf9..cb69f13 100644
  /* ⚠⚠ ROOTED IN scripts/level-audit.py IN THIS COMMIT. Every SecondaryInterruptHandler2
   * gets rooted where it is created; "it only pumps" is exactly the exception that
   * erodes the habit. This one reaches BTstack and the USB transport, so it is the most
-@@ -3059,6 +3095,7 @@ static OSStatus bt_pump_timer_sih(void *p1, void *p2)
+@@ -3059,6 +3102,7 @@ static OSStatus bt_pump_timer_sih(void *p1, void *p2)
      if (gDevice == kNoDeviceRef) { gTimerBail |= 4; return noErr; }
      if (gCB == NULL)             { gTimerBail |= 8; return noErr; }
  
@@ -164,7 +195,7 @@ index b384cf9..cb69f13 100644
      /* The timer fires every 10 ms for the sake of sound; the rest wants 100. */
      BT_AvTick();
      {
-@@ -4305,6 +4342,8 @@ static void AclInCompletion(USBPB *pb)
+@@ -4305,6 +4349,8 @@ static void AclInCompletion(USBPB *pb)
      /* aclread1: this read is over. Cleared FIRST, so the re-arm at the end posts the
       * next one and BT_AclLinkUp can arm a parked reader. */
      gAclReadOut = false;
@@ -173,7 +204,7 @@ index b384cf9..cb69f13 100644
      Bump(kWAclInComp);
      Note(kWAclInStatus, (unsigned long)pb->usbStatus);
      Note(kWAclInCount,  (unsigned long)pb->usbActCount);
-@@ -4569,6 +4608,8 @@ static void IntCompletion(USBPB *pb)
+@@ -4569,6 +4615,8 @@ static void IntCompletion(USBPB *pb)
       * this line. The slot arithmetic and its clamp are gone with the experiment. */
      UInt8 *evt = gEvent;
  
@@ -182,7 +213,7 @@ index b384cf9..cb69f13 100644
      Bump(kWIntComp);
      Note(kWIntStatus, (unsigned long)pb->usbStatus);
      Note(kWIntStatusFull, (unsigned long)pb->usbStatus);
-@@ -4635,7 +4676,13 @@ static void IntCompletion(USBPB *pb)
+@@ -4635,7 +4683,13 @@ static void IntCompletion(USBPB *pb)
       * shows the re-arm failing with kUSBUnknownPipeErr, which means completions were
       * arriving with statuses OTHER than kUSBAbortedError after the device had been
       * removed, and each one re-armed a dead pipe. gDeviceGone closes that. */
@@ -197,7 +228,7 @@ index b384cf9..cb69f13 100644
          OSStatus err;
  
          /* ⚠⚠ THE COMPLETION-STATUS CLEAR IS GONE, for the same reason as the ACL
-@@ -4646,7 +4693,7 @@ static void IntCompletion(USBPB *pb)
+@@ -4646,7 +4700,7 @@ static void IntCompletion(USBPB *pb)
           * The clear now happens only where r23's evidence actually put it -- on a
           * RE-ARM THAT IS REFUSED, below. That path was already here and already
           * correct; the redundant one above it was doing the damage. */
@@ -206,7 +237,7 @@ index b384cf9..cb69f13 100644
              Bump(kWIntEmptyReads);
  
          gIntPB.usbBuffer   = evt;
-@@ -5661,6 +5708,15 @@ static OSStatus ProbeNotify(UInt32 notification, void *pointer, UInt32 refCon)
+@@ -5661,6 +5715,16 @@ static OSStatus ProbeNotify(UInt32 notification, void *pointer, UInt32 refCon)
              /* btwake1: the first thing the module delivers from here on is what it had
               * to say when the Mac woke. Plain stores. */
              BT_WakeRecDemand();
@@ -214,36 +245,65 @@ index b384cf9..cb69f13 100644
 +             * time, 0.6 s at most. */
 +            if (gTimerLive && !gDeviceGone) {
 +                unsigned long from = (unsigned long)hal_time_ms();
-+                gWakeLook  = 0;
-+                gSleepDrop = 1;
++                gWakeLook   = gCreditLook = 0;
++                gBtSleeping = 1;
++                gSleepDrop  = 1;
 +                while (gSleepDrop && (unsigned long)hal_time_ms() - from < 600UL) { }
 +                gSleepDrop = 0;
 +            }
          }
          return noErr;
      }
-@@ -5677,6 +5733,9 @@ static OSStatus ProbeNotify(UInt32 notification, void *pointer, UInt32 refCon)
+@@ -5677,6 +5741,10 @@ static OSStatus ProbeNotify(UInt32 notification, void *pointer, UInt32 refCon)
           * wakeup before re-applying it -- did the arming survive the sleep? */
          BT_WakeRecWake();
          gWakeAfterDelay = 30UL;
 +        gWakeIntSeen = gIntDone;
 +        gWakeAclSeen = gAclDone;
 +        gWakeLook    = 100;      /* a second */
++        gCreditLook  = 150;
      }
      Bump(kWNotifyOther);
      return noErr;
 diff --git a/src/bt_pump.h b/src/bt_pump.h
-index 030a127..d80a818 100644
+index 030a127..ac27351 100644
 --- a/src/bt_pump.h
 +++ b/src/bt_pump.h
-@@ -804,6 +804,7 @@ void BT_WriteKeyToController(const unsigned char *addr, const unsigned char *key
+@@ -804,6 +804,10 @@ void BT_WriteKeyToController(const unsigned char *addr, const unsigned char *key
   * pulls in, and the signature uses plain bytes precisely so it need not. */
  int  BT_LinkKeyArchive(unsigned long hi, unsigned long lo);
  int  BT_DisconnectByAddr(unsigned long hi, unsigned long lo);
 +int  BT_DropForSleep(void);
++int  BT_CommandsQuiet(void);           /* no command is waiting for its answer */
++void BT_CreditAfterSleep(void);        /* give up on an answer lost in a sleep */
++extern volatile int gBtSleeping;
  int  BT_ForgetPager(unsigned long hi, unsigned long lo);
  int  BT_LinkKeyArchivedCount(void);
  /* v12.8: the "stay disconnected" state. One slot, RAM only, cleared by a restart. */
+diff --git a/src/hci_transport_os9.c b/src/hci_transport_os9.c
+index 677a275..a1cd437 100644
+--- a/src/hci_transport_os9.c
++++ b/src/hci_transport_os9.c
+@@ -141,6 +141,19 @@ static void (*gPacketHandler)(uint8_t packet_type, uint8_t *packet, uint16_t siz
+  * BONDING_SEND_AUTHENTICATE_REQUEST and re-fire an auth request).
+  * ⚠ Counted in gSynthRrsf like every synthetic event, so a fabricated event always has an
+  * audit trail; the re-assert counts its own firings separately (bt_btstack.c). */
++/* The controller's "no operation" Command Status: no answer to anything, only a command
++ * credit. For a command whose answer was lost in a sleep: BTstack sends one at a time and
++ * would wait for it for good. */
++void BT_InjectCommandCredit(void)
++{
++    static const unsigned char nop[6] = { 0x0F, 4, 0, 1, 0, 0 };
++    unsigned char ev[6];
++    int i;
++    if (gPacketHandler == NULL) return;
++    for (i = 0; i < 6; i++) ev[i] = nop[i];
++    gPacketHandler(HCI_EVENT_PACKET, ev, sizeof ev);
++}
++
+ void BT_InjectSyntheticFeatures(unsigned long handle)
+ {
+     unsigned char ev[13];
 -- 
 2.98.0
 

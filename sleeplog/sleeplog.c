@@ -264,12 +264,15 @@ static void Number(const char *what, UInt32 v)
     Put(what); Put(" "); Put(s + i);
 }
 /* What the Mac is busy with until the programs run again: a Time Manager task looks at the stack it interrupted, four
- * times a second. The return addresses in it are found later, on another Mac, with the code around them from here. */
+ * times a second. The return addresses in it are found later, on another Mac, with the code around them from here.
+ * That stack is the interrupts' own; the registers of what was interrupted are in it, and its stack is taken too. */
 #define kPhotos 120
-#define kPhotoWords 512
+#define kTopWords 300
+#define kPhotoWords 1100
 #define kPlaces 1500
+#define kPages 256
 #define kPlaceBytes 48
-typedef struct { UInt32 ms, sp; char program[8]; UInt32 stack[kPhotoWords]; } Photo;
+typedef struct { UInt32 ms, sp, pc, lr, r1, r2; char program[8]; UInt32 stack[kPhotoWords]; } Photo;
 typedef struct { UInt32 at; UInt8 code[kPlaceBytes]; } Place;
 static Photo *gPhoto;
 static volatile long gPhotoCount;
@@ -286,7 +289,28 @@ static pascal void Camera(TMTaskPtr task)
         p->ms = Since(gFirst, UpTime());
         p->sp = sp;
         for (k = 0; k < 8; k++) p->program[k] = *(const char *)(0x910 + k);
-        for (k = 0; k < kPhotoWords; k++) p->stack[k] = Low4(sp + 4 * k);
+        for (k = 0; k < kTopWords; k++) p->stack[k] = Low4(sp + 4 * k);
+        for (; k < kPhotoWords; k++) p->stack[k] = 0;
+        p->pc = p->lr = p->r1 = p->r2 = 0;
+        /* The 64-bit register block: 000C6000, CR, and so on; LR, PC, R1 and R2 at these places behind it. */
+        for (k = 0; k < kTopWords - 16; k++)
+            if (p->stack[k] == 0x000C6000) {
+                p->lr = p->stack[k + 5]; p->pc = p->stack[k + 9]; p->r1 = p->stack[k + 13]; p->r2 = p->stack[k + 15];
+                break;
+            }
+        if (p->r1) {
+            /* Only what lies between frames that are there, or below the end of the program's stack, is sure to be memory. */
+            UInt32 end = p->r1, base = Low4(0x908), next, f;
+            if ((end & 15) == 0 && (end < Low4(0x108) || end >= 0x50000000) && end < 0x68000000) {
+                if (end < base && base - end < 0x40000) end = base;
+                else for (f = 0; f < 40; f++) {
+                    next = Low4(end);
+                    if ((next & 3) || next <= end || next - end > 0x2000) break;
+                    end = next;
+                }
+                for (k = 0; k < kPhotoWords - kTopWords && p->r1 + 4 * k < end; k++) p->stack[kTopWords + k] = Low4(p->r1 + 4 * k);
+            }
+        }
         gPhotoCount++;
     }
     PrimeTime((QElemPtr)task, 250);
@@ -326,7 +350,8 @@ static Boolean IsReturn(UInt32 a)
 static void SavePhotos(void)
 {
     static Place *places;
-    long count = 0, i, k, j, n;
+    static UInt32 pages[kPages];
+    long count = 0, i, k, j, n, pageCount = 0;
     short vol, file;
     long dir;
     FSSpec spec;
@@ -348,13 +373,27 @@ static void SavePhotos(void)
     (void)FSMakeFSSpec(vol, dir, "\pSleep Photos", &spec);
     (void)FSpDelete(&spec);
     if (FSpCreate(&spec, 'SlpG', 'phot', smSystemScript) != noErr || FSpOpenDF(&spec, fsWrPerm, &file) != noErr) return;
-    head[0] = 'PHOT'; head[1] = (UInt32)gPhotoCount; head[2] = kPhotoWords; head[3] = (UInt32)count;
+    head[0] = 'PHO2'; head[1] = (UInt32)gPhotoCount; head[2] = kPhotoWords; head[3] = (UInt32)count;
     n = sizeof(head);
     (void)FSWrite(file, &n, head);
     n = sizeof(Photo) * gPhotoCount;
     (void)FSWrite(file, &n, gPhoto);
     n = sizeof(Place) * count;
     if (places) (void)FSWrite(file, &n, places);
+    /* Whole pages of the code in RAM: the names in it tell whose it is. */
+    for (i = 0; places && i < count; i++)
+        for (k = 0; k < 2 && pageCount < kPages; k++) {
+            UInt32 page = (places[i].at & ~4095UL) + 4096 * k;
+            if (page < 0x4000 || page + 4096 > Low4(0x108)) continue;
+            for (j = 0; j < pageCount && pages[j] != page; j++) {}
+            if (j == pageCount) pages[pageCount++] = page;
+        }
+    for (i = 0; i < pageCount; i++) {
+        n = 4;
+        (void)FSWrite(file, &n, &pages[i]);
+        n = 4096;
+        (void)FSWrite(file, &n, (const void *)pages[i]);
+    }
     (void)FSClose(file);
     (void)FlushVol(NULL, vol);
     Number("photos", (UInt32)gPhotoCount); Number(" places", (UInt32)count); Put("\r");
