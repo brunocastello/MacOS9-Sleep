@@ -70,6 +70,7 @@ static struct {
     UInt32 waitingLight[3];
     UInt32 *picture;                        /* the screen's contents during the sleep */
     UInt32 sleeps, wakes, lost, configWritten;
+    Boolean enlisted;                       /* our power handler is in the Power Manager's list */
     long handlerError;
 } g;
 
@@ -292,6 +293,17 @@ static OSStatus InitVideo(const RegEntryID *node)
 }
 
 static OSStatus Power(UInt32 message, void *param, UInt32 refCon, RegEntryID *node);
+/* The display opens early in startup. Until the Power Manager has its globals, adding a handler would write to low
+ * memory: tried again at each Control call. */
+static void Enlist(void)
+{
+    if (g.enlisted) return;
+    g.handlerError = 1;
+    if (*(volatile UInt32 *)0xD18 == 0) return;
+    g.handlerError = AddDevicePowerHandler(&g.node, Power, 0, "display");
+    g.enlisted = g.handlerError == noErr;
+}
+
 static OSStatus OpenVideo(void)
 {
     if (g.running) return noErr;
@@ -299,7 +311,7 @@ static OSStatus OpenVideo(void)
     if (VSLNewInterruptService(&g.node, kVBLInterruptServiceType, &g.vbl) != noErr) g.vbl = 0;
     g.running = g.interrupts = true;
     Schedule();
-    g.handlerError = AddDevicePowerHandler(&g.node, Power, 0, "display");
+    Enlist();
     return noErr;
 }
 
@@ -311,7 +323,7 @@ static OSStatus CloseVideo(void)
     (void)CancelTimer(g.timer, &remaining);
     if (g.vbl) (void)VSLDisposeInterruptService(g.vbl);
     g.vbl = 0;
-    if (g.handlerError == noErr) (void)RemoveDevicePowerHandler(&g.node);
+    if (g.enlisted && RemoveDevicePowerHandler(&g.node) == noErr) g.enlisted = false;
     RestoreTiling();
     return noErr;
 }
@@ -593,6 +605,7 @@ static OSStatus DoControl(short code, void *p)
 {
     Note(code, p);
     if (g.asleep) return WhileAsleep(code, p);
+    if (g.running) Enlist();
     switch (code) {
     case kSleepCycleCode:
         return Cycle(p);
