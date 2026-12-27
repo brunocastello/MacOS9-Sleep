@@ -106,7 +106,13 @@ static void Support(void)
     Item("  hold after", s->holdAfter);
     Item("  hold now", *(volatile UInt32 *)(*(volatile UInt32 *)0xD18 + 0x538));
     Item("  Ethernet", (UInt32)s->ethernet);
-    if (s->ethernetAt) Item("    its wait (2C1F0032 is short)", *(volatile UInt32 *)(s->ethernetAt + 0x252C));
+    {
+        int k;
+        for (k = 0; k < 4 && s->ethernetAt[k]; k++) {
+            Item("    copy at", s->ethernetAt[k]);
+            Item("      its wait (2C1F0032 is short)", *(volatile UInt32 *)(s->ethernetAt[k] + 0x252C));
+        }
+    }
     Item("  asked", s->requests);
     Item("  slept", s->demands);
     Item("  woke", s->wakes);

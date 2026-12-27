@@ -152,39 +152,23 @@ static Boolean LookAtDisplays(void)
 }
 
 /* ---- the Ethernet driver ---- */
-/* With no cable it waits 200 x 20 ms for the link: 50 do. Open Transport runs the driver from the property's own memory (seen
- * in the first test: a changed copy put in its place was never used), so the word is changed right there. */
-typedef OSStatus (*PropertyPointerProc)(const RegEntryID *, const char *, void **, RegPropertyValueSize *);
+/* With no cable it waits 200 x 20 ms for the link: 50 do. When extensions load, Open Transport already has a copy of the driver in
+ * the system heap and runs it there; another one is the property in the Name Registry (both seen in the emulator, the first
+ * also on the iBook). Every copy in the system heap is changed. Returns how many. */
 static long ShortenEthernet(void)
 {
+    static const Word kBefore[] = { { 0x80 + 0x249C, 0x809D0004, 0 }, { 0x80 + 0x24A0, 0x80610038, 0 }, { 0x80 + 0x24A4, 0x48003BE9, 0 }, { 0x80 + 0x24A8, 0x80410014, 0 } };
     static const Word kWait[] = { { 0x80 + 0x24AC, 0x2C1F00C8, 0x2C1F0032 } };      /* cmpwi r31,200 -> 50 */
-    static const char kName[] = "lanLib,AAPL,MacOS,PowerPC";
-    RegEntryIter cookie;
-    RegEntryID entry;
-    Boolean done = false;
-    long result = 0;
-    CFragConnectionID id;
-    Ptr start = 0, symbol = 0;
-    CFragSymbolClass kind;
-    Str255 message;
-    if (GetSharedLibrary("\pNameRegistryLib", kPowerPCCFragArch, kReferenceCFrag, &id, &start, message) != noErr) return -1;
-    if (FindSymbol(id, "\pRegistryPropertyGetPtr", &symbol, &kind) != noErr) return -2;
-    if (RegistryEntryIterateCreate(&cookie) != noErr) return -3;
-    RegistryEntryIDInit(&entry);
-    while (result == 0 && RegistryEntrySearch(&cookie, kRegIterContinue, &entry, &done, kName, NULL, 0) == noErr && !done) {
-        void *driver = 0;
-        RegPropertyValueSize size = 0;
-        if (((PropertyPointerProc)symbol)(&entry, kName, &driver, &size) == noErr && size > 0x2530 &&
-            InRAM((UInt32)driver) && L((UInt32)driver) == 'Joy!') {
-            gStatus.ethernetAt = (UInt32)driver;
-            result = Check((UInt32)driver, kWait, 1);
-            if (result == 1) Change((UInt32)driver, kWait, 1);
-        }
-        RegistryEntryIDDispose(&entry);
-        RegistryEntryIDInit(&entry);
+    UInt32 a, end = (UInt32)SystemZone()->bkLim - 0x2600;
+    long found = 0;
+    for (a = 0x3000; a < end; a += 4) {
+        if (L(a) != 'Joy!' || L(a + 4) != 'peff' || L(a + 8) != 'pwpc') continue;
+        if (Check(a, kBefore, COUNT(kBefore)) != 1 || Check(a, kWait, 1) != 1) continue;
+        Change(a, kWait, 1);
+        if (found < COUNT(gStatus.ethernetAt)) gStatus.ethernetAt[found] = a;
+        found++;
     }
-    RegistryEntryIterateDispose(&cookie);
-    return result;
+    return found;
 }
 
 /* ---- at every sleep ---- */
