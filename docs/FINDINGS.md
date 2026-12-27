@@ -203,7 +203,9 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
    - 2-4.4 s AirPort Extreme 3.0 starts, with a scan of 13 channels (1.7 s) to pick the network;
    - 5.1-13.1 s **gmac_lanLib**, the Ethernet driver in the ROM, waits for a cable that is not there: up to 16 x 0.2 s for the
      autonegotiation, then 200 x (10 ms + a PHY read) for the link (limit at code offset 0x24AC, `cmpwi r31,200`). That it was not
-     this driver, as first written, was wrong: its DelayForHardware ends in MPDelayUntil. Suspected cause: AppleTalk set to Ethernet;
+     this driver, as first written, was wrong: its DelayForHardware ends in MPDelayUntil. Not AppleTalk: its control panel is
+     set to AirPort Extreme. Who opens the port is not known. The 1 s timer task (0x509C) reads no PHY register, so it is not
+     known whether a cable plugged in after the open is noticed: check that before shortening the wait in the ROM;
    - 13.4-18 s a program's OTBind waits for TCP/IP; 19-24 s DAVE's NetBIOS;
    - 24.6-26.3 s the AirPort driver's one-shot scan for the network list, 5 s after its join.
    `airport/wake.patch` (local branch `wake-fast` on upstream 3.0, not pushed) drops both scans after a wake. Not tested yet.
