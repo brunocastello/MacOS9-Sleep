@@ -10,7 +10,8 @@ The resource fork must be on the file when it is dumped, or the Classic librarie
        prop flags=0x00009 a=ATY,Snowy_A b=display
        	ndrv flags=0x00006 name=driver,AAPL,MacOS,PowerPC src=snowy.pef.lzss
 
-4. `tbxi build -o new src`, then `tools/mkrom.py "Mac OS ROM.bin" new "Mac OS ROM" "Mac OS ROM"` (MacBinary; it
+4. `tools/patch_dimming.py src/Parcels.src/NativePowerMgrLib.pef`: the display may sleep while real sleep stays refused.
+5. `tbxi build -o new src`, then `tools/mkrom.py "Mac OS ROM.bin" new "Mac OS ROM" "Mac OS ROM"` (MacBinary; it
    checks that the libraries listed in `cfrg` moved intact).
 
 Panel: family 8, EDID product 0x9c2a. Every brightness table of family 8 rises with the level (0, then about

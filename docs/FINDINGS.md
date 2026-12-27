@@ -70,3 +70,11 @@ disabled, 0x129 bit 2 asleep.
 `P99SecondaryInit` takes that hold, when it finds no plugin; no other caller found in the installed system (compressed
 resources not covered). In `boot` 3 the plugins seem to load (0x410) before that step (0xa86), so why it is taken is
 open. `holdtest/` reads via-pmu-99's own note (data+0x648) and lets go of the hold for two minutes.
+
+**Hardware, HoldTest (2026-12-26): display sleep works once the hold is let go.** Light off at the 60 s timeout
+(000D99A1 -> 000499A1, asleep bit set), back at the first activity with the same level; hold taken again. via-pmu-99's
+own note says it saw the plugin (data+0x648 = 1; `P99SetProcessorSpeed` also sets it later), so who takes the hold is
+still open. It must be known before real sleep, not for display sleep.
+
+Fix for the display alone: `tools/patch_dimming.py` makes `CheckDimTimer` and `CheckForUnDim` ignore the hold; sleep,
+doze and the alert still obey it. It needs no CPU plugin. Built as sleep-rom-test-2, not booted yet.
