@@ -11,6 +11,7 @@ The resource fork must be on the file when it is dumped, or the Classic librarie
        	ndrv flags=0x00006 name=driver,AAPL,MacOS,PowerPC src=snowy.pef.lzss
 
 4. `tools/patch_dimming.py src/Parcels.src/NativePowerMgrLib.pef`: the display may sleep while real sleep stays refused.
+   `tools/patch_gmac.py src/Parcels.src/gmac_lanLib.pef`: 1 s instead of 4 for an absent Ethernet cable.
 5. `tbxi build -o new src`, then `tools/mkrom.py "Mac OS ROM.bin" new "Mac OS ROM" "Mac OS ROM"` (MacBinary; it
    checks that the libraries listed in `cfrg` moved intact).
 

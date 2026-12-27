@@ -208,7 +208,11 @@ for that output, and hiding it when nothing is connected, belong in MacOS9-Video
      known whether a cable plugged in after the open is noticed: check that before shortening the wait in the ROM;
    - 13.4-18 s a program's OTBind waits for TCP/IP; 19-24 s DAVE's NetBIOS;
    - 24.6-26.3 s the AirPort driver's one-shot scan for the network list, 5 s after its join.
-   `airport/wake.patch` (local branch `wake-fast` on upstream 3.0, not pushed) drops both scans after a wake. Not tested yet.
+   `airport/wake.patch` (local branch `wake-fast` on upstream 3.0, not pushed) drops both scans after a wake.
+   **`sleep-net-1`: first turn at 22.5 s instead of 26.7**, network fine. The one-shot scan was gone; the first was not: 120 ms
+   on the last channel heard no known network, so all 13 were scanned. `sleep-net-2` listens up to 5 x 120 ms there, stopping at the
+   first hit, and its ROM (`tools/patch_gmac.py`) waits 1 s, not 4, for the Ethernet link. The PHY's link speed is read only when the
+   port opens, so a cable plugged in later gained nothing from the long wait. Not tested yet.
    `video/radeonwake.c` (GPL-2.0), `video/usbwake.c` (ISC, from mini-9), power handler in `video/snowy.c`, `waketest/`
    (Control 201 runs the display's sleep and wake with the Mac awake; Status 202 only reports).
    - Reviewed against Linux and mini-9. Test only: a chip that still runs is put on the PCI clock before its PLLs stop
