@@ -10,6 +10,7 @@
 #include <TextEdit.h>
 #include <Dialogs.h>
 #include <Events.h>
+#include <Devices.h>
 #include <Files.h>
 #include <Folders.h>
 #include <Resources.h>
