@@ -11,7 +11,7 @@ assert len(code) > 32 and part[:12] == b'Joy!peffpwpc'
 text = lambda s: bytes([len(s)]) + s.encode('mac_roman')
 SYS_LOCKED = 0x40 | 0x10
 stage = bytes([0x20, int(version[-1])]) if 'd' in version else bytes([0x80, 0])         # 1.0d3, development; 1.0, final
-vers = lambda long: bytes([1, 0]) + stage + struct.pack('>H', 0) + text(version) + text(long)
+vers = lambda long: bytes([1, int(version.split('.')[2]) if version.count('.') == 2 else 0]) + stage + struct.pack('>H', 0) + text(version) + text(long)
 icons = [(kind, -16455, 0, body) for kind, body in icon.resources(icon.monitor if driver else icon.zzz)]
 items = [(b'INIT', 0, SYS_LOCKED, code), (part_type, 128, 0, part), *driver, *icons,
          (b'vers', 1, 0, vers(version + about)), (b'vers', 2, 0, vers('Mac OS 9 on newer Macs'))]

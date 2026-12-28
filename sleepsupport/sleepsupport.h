@@ -3,7 +3,7 @@
 #include "usbwake.h"
 #include "display.h"
 #define kSupportSelector 'SlpS'
-#define kSupportMagic    'SlS7'
+#define kSupportMagic    'SlS8'
 enum {                                      /* state: how far it came. Below kSupportReady nothing was changed */
     kSupportStarted, kSupportUnknownMac, kSupportNoPowerManager, kSupportNoPowerPlugin, kSupportOtherPowerPlugin,
     kSupportDoneByROM, kSupportNoDisplayDriver, kSupportOtherSecondDisplay, kSupportNoCpuHook, kSupportNoSleepQueue, kSupportOldDisplayDriver,
@@ -27,6 +27,8 @@ typedef struct {
     long againError;                        /* of the event to the Finder */
     UInt32 quiet;                           /* USB could not wake it at the end of the last sleep */
     UInt32 lidAtWake;                       /* closed at the last wake? */
+    long lidHook;                           /* 1: the Power Manager asks us about the lid */
+    UInt32 kept;                            /* times it would have gone back to sleep within a wake, since startup */
     void (*usb)(Boolean apply, UsbWakeReport *report);
     void (*display)(DisplayReport *report);
 } SupportStatus;

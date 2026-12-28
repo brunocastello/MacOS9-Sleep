@@ -52,8 +52,8 @@ jobs:
               cp /tmp/build/SleepLog.bin /tmp/build68/Loader.flt /tmp/build/support.pef /tmp/build/supportEmulator.pef out/
             '
           sudo chown -R "$(id -u)" out
-          python3 -I tools/mkext.py out/Loader.flt out/support.pef out/SleepSupport.bin "Sleep Support" 1.0
-          python3 -I tools/mkext.py out/Loader.flt out/supportEmulator.pef out/SleepSupportEmulator.bin "Sleep Support" 1.0
+          python3 -I tools/mkext.py out/Loader.flt out/support.pef out/SleepSupport.bin "Sleep Support" 1.0.1
+          python3 -I tools/mkext.py out/Loader.flt out/supportEmulator.pef out/SleepSupportEmulator.bin "Sleep Support" 1.0.1
           ls -l out
 
       # MacBinary file: decode with StuffIt Expander on Mac OS 9.

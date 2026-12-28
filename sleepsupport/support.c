@@ -196,6 +196,22 @@ typedef Boolean (*LidProc)(void);
 static struct { UInt32 code, toc, environment; } gLid;      /* as a pointer to a function */
 static Boolean LidClosed(void) { return gLid.code && ((LidProc)&gLid)(); }
 
+/* The Power Manager asks the same routine, through its plugin's table. Its WaitForClamshellOpen does so as the last step of a
+ * wake, and while the answer is "closed" it goes straight into the next sleep, a tick after the wake. The PMU can still say
+ * "closed" when the lid was just opened, and that second sleep leaves the trackpad and the sound codec broken (logs of
+ * 2026-12-28). So its first question after a wake is answered with "open"; if the lid is really closed, the timer below
+ * finds out when the wake is over. */
+#define kLidEntry (0x6E0 + 0x84)
+static volatile Boolean gFirstAsk;
+static Boolean LidForPowerManager(void)
+{
+    Boolean closed = LidClosed();
+    if (!gFirstAsk) return closed;
+    gFirstAsk = false;
+    if (closed) gStatus.kept++;
+    return false;
+}
+
 /* A mouse can wake the Mac after the lid was closed on its sleep: then it goes to sleep again, as by the Finder's menu. Not by a
  * wake handler of the plugin, which would do it at once: on the iBook the wake after such a second sleep hung.
  * The timer lets the wake finish; the notification leads to a time at which Apple events can be sent. */
@@ -239,7 +255,8 @@ static pascal void Noticed(NMRecPtr notice)
 {
     (void)NMRemove(notice);
 #ifndef SLEEP_SUPPORT_EMULATOR
-    if (!LidClosed()) return;
+    if (!LidClosed()) { gInARow = 0; return; }
+    if (gTries == 0 && ++gInARow > kAgainMost) return;
 #else
     gStatus.lidAtWake = (UInt32)AskFinder('xxxx');        /* a command it cannot know, to compare */
     gStatus.quiet = (UInt32)AskFinder('FNDR');
@@ -257,15 +274,24 @@ static pascal void Later(TMTaskPtr task)
     (void)NMInstall(&gNotice);
 }
 static RoutineDescriptor gLater = BUILD_ROUTINE_DESCRIPTOR(uppTimerProcInfo, Later);
+/* a new sleep: what is left of the last wake must not run in it or after it */
+static void Asleep(void)
+{
+    gFirstAsk = false;
+    if (gStatus.lid != 1) return;
+    RmvTime((QElemPtr)&gTimer);
+    (void)NMRemove(&gNotice);
+    InsTime((QElemPtr)&gTimer);
+}
+/* The lid is judged when the timer ends, not now: the PMU's answer can be old. */
 static void Awake(void)
 {
     if (gStatus.lid != 1) return;
+    Asleep();
     gStatus.lidAtWake = LidClosed();
-    if (!gStatus.lidAtWake) gInARow = 0;
-    else if (++gInARow <= kAgainMost) {
-        gTries = 0;
-        PrimeTime((QElemPtr)&gTimer, kAgainDelay);
-    }
+    gFirstAsk = gStatus.lidHook == 1;
+    gTries = 0;
+    PrimeTime((QElemPtr)&gTimer, kAgainDelay);
 }
 static void WatchLid(void)
 {
@@ -273,6 +299,11 @@ static void WatchLid(void)
     if (Check(gStatus.pluginCode, kIsClosed, COUNT(kIsClosed)) != 1) { gStatus.lid = -1; return; }
     gLid.toc = L(L(gStatus.plugin + 0x6E0 + 0x10) + 4);
     gLid.code = gStatus.pluginCode + 0x3848;
+    {
+        UInt32 entry = gStatus.plugin + kLidEntry, routine = L(entry);
+        if (InRAM(routine) && L(routine) == gLid.code) { L(entry) = (UInt32)LidForPowerManager; gStatus.lidHook = 1; }
+        else gStatus.lidHook = -1;
+    }
     gTimer.tmAddr = (TimerUPP)&gLater;
     InsTime((QElemPtr)&gTimer);
     gStatus.lid = 1;
@@ -292,7 +323,7 @@ static pascal long OnSleep(long message, SleepQRecPtr record)
     (void)record;
     switch ((short)message) {
     case sleepRequest: gStatus.requests++; Prepare(); break;
-    case sleepDemand:  gStatus.demands++;  Prepare(); break;
+    case sleepDemand:  gStatus.demands++;  Asleep(); Prepare(); break;
     case sleepWakeUp:  gStatus.wakes++; gStatus.quiet = UsbWakeIsQuiet(); Awake(); break;
     }
     return 0;

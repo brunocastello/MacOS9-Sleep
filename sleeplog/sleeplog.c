@@ -111,6 +111,8 @@ static void Support(void)
     Item("  error of that", (UInt32)s->againError);
     Item("  USB kept from waking it, last sleep", s->quiet);
     Item("  lid closed at the last wake", s->lidAtWake);
+    Item("  the Power Manager asks us about it", (UInt32)s->lidHook);
+    Item("  kept from a second sleep within a wake", s->kept);
     Item("  our screen driver", (UInt32)s->ourDrivers);
     Item("  generic screen drivers", (UInt32)s->genericDrivers);
     Item("    times open", (UInt32)s->genericOpen);
