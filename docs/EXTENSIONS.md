@@ -175,3 +175,9 @@ with the lid closed is finished, and 5 s later the Finder is asked to sleep ('fn
 **PASSED on the iBook (2026-12-27):** asleep by the menu, lid closed, mouse moved: it wakes, goes to sleep again by itself, and the mouse no longer wakes it; the lid does. Lid closed first: right too.
 Once it stayed awake until the closed lid was pressed; the sensor or latch of this old iBook is suspected. The volume came back loud once more, so Sound Support 1.1 sets the codec and the DMA up again
 1, 4 and 12 s after a wake; not loud in the tests since. Its source is in MacOS9-Audio only; the patch that was here is gone.
+
+**Sleep Support 1.0.1 and Trackpad 1.4 (2026-12-28), five and six sleeps on the iBook without a fault:** the trackpad died and the sound came back loud after some sleeps. The logs showed a second sleep one tick
+after a wake: the last step of a wake, the Power Manager's WaitForClamshellOpen, sleeps again while the lid reads as closed. Its first question after a wake is now answered "open" (LidForPowerManager; it
+was needed twice in the last test), and the lid is judged 20 s later, when the Finder is free. After two sleeps close together the trackpad (05AC:030B, alone in its USB device) answered nothing at all, not even
+GET_STATUS. Which of these cured it is not known: the USB pads are suspended in sleeps with the lid closed too, and the driver sends the pad nothing once a sleep has begun. If the pad is lost all the same, the
+driver resets its port; that has not been needed yet, so it is untested. Closing the lid of a Mac that sleeps already can wake it for a moment.
