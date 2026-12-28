@@ -170,4 +170,4 @@ asked for the wake and the lid stays closed for 1.5 s, once in a sleep, with Int
 
 **Second try on the iBook (2026-12-27):** with the lid closed first, all right as far as reported. Asleep by the menu, lid closed, mouse moved: the light paused and went on pulsing; at opening the lid
 the light went out, so the Mac woke, but hung with a dark screen. So the wake after a second SleepCore in one sleep hangs (why is not known), and the wake handler is gone. Instead: a wake that ends
-with the lid closed is finished, and 5 s later the Finder is asked to sleep ('FNDR' 'slep'), at most 3 times in a row; that sleep begins with the lid closed, so USB cannot end it.
+with the lid closed is finished, and 5 s later the Finder is asked to sleep ('fndr' 'slep', as in its dictionary), at most 3 times in a row; that sleep begins with the lid closed, so USB cannot end it.

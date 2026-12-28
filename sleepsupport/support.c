@@ -209,17 +209,29 @@ static int gInARow, gTries;
 static TMTask gTimer;
 static NMRec gNotice;
 
-static OSErr AskFinder(void)
+/* the command as the Finder's own dictionary has it: 'fndr' 'slep' */
+static OSErr AskFinder(AEEventClass suite)
 {
     static const OSType kFinder = 'MACS';
     AEAddressDesc finder;
     AppleEvent event, reply;
     OSErr err = AECreateDesc(typeApplSignature, &kFinder, sizeof(kFinder), &finder);
     if (err != noErr) return err;
-    err = AECreateAppleEvent('FNDR', 'slep', &finder, kAutoGenerateReturnID, kAnyTransactionID, &event);
+    err = AECreateAppleEvent(suite, 'slep', &finder, kAutoGenerateReturnID, kAnyTransactionID, &event);
     AEDisposeDesc(&finder);
     if (err != noErr) return err;
+#ifdef SLEEP_SUPPORT_EMULATOR
+    err = AESend(&event, &reply, kAEWaitReply | kAENeverInteract, kAENormalPriority, 600, NULL, NULL);
+    if (err == noErr) {                     /* what the Finder says to it */
+        DescType type;
+        Size size;
+        SInt32 number = 0;
+        if (AEGetParamPtr(&reply, keyErrorNumber, typeLongInteger, &type, &number, sizeof(number), &size) == noErr) err = (OSErr)number;
+        AEDisposeDesc(&reply);
+    }
+#else
     err = AESend(&event, &reply, kAENoReply | kAENeverInteract, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
+#endif
     AEDisposeDesc(&event);
     return err;
 }
@@ -228,8 +240,11 @@ static pascal void Noticed(NMRecPtr notice)
     (void)NMRemove(notice);
 #ifndef SLEEP_SUPPORT_EMULATOR
     if (!LidClosed()) return;
+#else
+    gStatus.lidAtWake = (UInt32)AskFinder('xxxx');        /* a command it cannot know, to compare */
+    gStatus.quiet = (UInt32)AskFinder('FNDR');
 #endif
-    gStatus.againError = AskFinder();
+    gStatus.againError = AskFinder('fndr');
     if (gStatus.againError == noErr) gStatus.again++;
     else if (++gTries < 5) PrimeTime((QElemPtr)&gTimer, kAgainDelay);      /* the program in front could not send it */
 }
