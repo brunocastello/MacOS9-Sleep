@@ -154,3 +154,10 @@ up again at sleepWakeUp (sleep queue entry while the hardware runs) and notes "g
 **Which gamma is right (2026-12-27):** the panel's EDID says 2.2 (byte 23 = 0x78); Mac OS 9 expects 1.8. Without a table 2.2, too dark; "Mac Standard Gamma" (exponent 0.70, for tubes)
 gives 1.54, too light. Monitor Support 1.0d5 loads its own table, exponent 1.8/2.2, middle value 0x91; for the external monitor too. MonitorCheck shows the middle value in use, in case Mac OS
 puts another table in later. Not yet run on the iBook.
+
+**Gamma, the lid, version 1.0 of both extensions (2026-12-27, not yet run on the iBook):** with 1.0d5 the colours changed twice, at our table and again when Mac OS set its standard
+one at the desktop. The user finds the first, dark look right, and it is what the panel's 2.2 gives. So the driver takes Mac OS's standard table as "no correction"; any other
+table is used as it is; the extension sets none. The lid: a Bluetooth mouse woke the Mac while closed. Now the USB controllers go to sleep without a wake request if the
+lid is closed already; if it is closed after that, our wake handler (PMEnqueueWakeHandler, answer 2) sends the Mac back to sleep and takes the request back. It gives up after 50
+times in one sleep. The plugin's IsClamshellClosed tells the lid's state. In QEMU the handler registers and the lid reads as open; a closed lid cannot be tried there.
+Monitor Support's source is now in MacOS9-Video.
