@@ -20,5 +20,3 @@ long UsbWakePlugin(UInt32 data);
 void UsbWakePrepare(Boolean apply, UsbWakeReport *report);
 void UsbWakeBegin(Boolean (*lidClosed)(void));      /* a sleep begins; if the lid is closed, USB may not end it */
 Boolean UsbWakeIsQuiet(void);
-Boolean UsbWakeAsked(void);                 /* did USB end the sleep? */
-void UsbWakeSilence(void);                  /* not again in this sleep */

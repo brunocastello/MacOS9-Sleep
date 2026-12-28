@@ -4,13 +4,16 @@
  * it knows, it changes the ROM's drivers in memory and then lets go of the hold that keeps the Mac awake. In any other
  * case it changes nothing, and the Mac goes on refusing to sleep, as without it.
  * Written with the help of Claude (Anthropic). */
+#include <AppleEvents.h>
 #include <CodeFragments.h>
 #include <Devices.h>
 #include <DriverServices.h>
 #include <Gestalt.h>
 #include <MixedMode.h>
 #include <NameRegistry.h>
+#include <Notification.h>
 #include <Power.h>
+#include <Timer.h>
 #include "sleepsupport.h"
 #include "words.h"
 
@@ -193,75 +196,76 @@ typedef Boolean (*LidProc)(void);
 static struct { UInt32 code, toc, environment; } gLid;      /* as a pointer to a function */
 static Boolean LidClosed(void) { return gLid.code && ((LidProc)&gLid)(); }
 
-/* What woke the Mac, as the PMU tells it: command 0x8F, 6, as the plugin's WakeFromACPlugEvent asks. For the log. */
-typedef struct { UInt16 command, length; void *in, *out; } PmuCall;
-typedef OSStatus (*PmuProc)(PmuCall *call, UInt32 zero);
-static UInt32 WakeCause(void)
-{
-    static struct { UInt32 code, toc, environment; } proc;
-    UInt8 bytes[16];
-    PmuCall call;
-    int i;
-    for (i = 0; i < 16; i++) bytes[i] = 0;
-    bytes[0] = 6;
-    call.command = 0x8F;
-    call.length = 1;
-    call.in = call.out = bytes;
-    proc.code = gStatus.pluginCode + 0x53C;
-    proc.toc = gLid.toc;
-    if (((PmuProc)&proc)(&call, 0) != noErr) return 0xFFFFFFFF;
-    return (UInt32)bytes[0] << 8 | bytes[1];
-}
+/* A mouse can wake the Mac after the lid was closed on its sleep: then it goes to sleep again, as by the Finder's menu. Not by a
+ * wake handler of the plugin, which would do it at once: on the iBook the wake after such a second sleep hung.
+ * The timer lets the wake finish; the notification leads to a time at which Apple events can be sent. */
+#ifdef SLEEP_SUPPORT_EMULATOR
+#define kAgainDelay 45000                   /* when the Finder is there */
+#else
+#define kAgainDelay 5000
+#endif
+#define kAgainMost 3                        /* wakes under a closed lid in a row; then it stays awake */
+static int gInARow, gTries;
+static TMTask gTimer;
+static NMRec gNotice;
 
-static void Pause(Duration ms)
+static OSErr AskFinder(void)
 {
-    AbsoluteTime end = AddDurationToAbsolute(ms * durationMillisecond, UpTime());
-    while (AbsoluteToDuration(SubAbsoluteFromAbsolute(end, UpTime())) > 0) {}
+    static const OSType kFinder = 'MACS';
+    AEAddressDesc finder;
+    AppleEvent event, reply;
+    OSErr err = AECreateDesc(typeApplSignature, &kFinder, sizeof(kFinder), &finder);
+    if (err != noErr) return err;
+    err = AECreateAppleEvent('FNDR', 'slep', &finder, kAutoGenerateReturnID, kAnyTransactionID, &event);
+    AEDisposeDesc(&finder);
+    if (err != noErr) return err;
+    err = AESend(&event, &reply, kAENoReply | kAENeverInteract, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
+    AEDisposeDesc(&event);
+    return err;
 }
-
-/* Before it wakes for good, the plugin asks its wake handlers: 2 sends the Mac back to sleep if none of the others says 1.
- * Only if USB woke it and the lid stays closed, and once in a sleep: after that nothing on USB can wake it, so whatever does is the
- * lid, a key or the power adapter. Never send it back on the lid's word alone: right after the lid opens it may still be called
- * closed, and then nothing would wake the Mac again. */
-#define kNoOpinion 0
-#define kSleepOn 2
-typedef UInt32 (*WakeHandler)(UInt32 refCon);
-static UInt32 OnWake(UInt32 refCon)
+static pascal void Noticed(NMRecPtr notice)
 {
-    int i;
-    (void)refCon;
-    gStatus.wakeCause = WakeCause();
+    (void)NMRemove(notice);
+#ifndef SLEEP_SUPPORT_EMULATOR
+    if (!LidClosed()) return;
+#endif
+    gStatus.againError = AskFinder();
+    if (gStatus.againError == noErr) gStatus.again++;
+    else if (++gTries < 5) PrimeTime((QElemPtr)&gTimer, kAgainDelay);      /* the program in front could not send it */
+}
+static RoutineDescriptor gNoticed = BUILD_ROUTINE_DESCRIPTOR(uppNMProcInfo, Noticed);
+static pascal void Later(TMTaskPtr task)
+{
+    (void)task;
+    gNotice.qType = nmType;
+    gNotice.nmResp = (NMUPP)&gNoticed;
+    (void)NMInstall(&gNotice);
+}
+static RoutineDescriptor gLater = BUILD_ROUTINE_DESCRIPTOR(uppTimerProcInfo, Later);
+static void Awake(void)
+{
+    if (gStatus.lid != 1) return;
     gStatus.lidAtWake = LidClosed();
-    if (UsbWakeIsQuiet() || !UsbWakeAsked()) return kNoOpinion;
-    for (i = 0; i < 30; i++) {
-        if (!LidClosed()) return kNoOpinion;
-        Pause(50);
+    if (!gStatus.lidAtWake) gInARow = 0;
+    else if (++gInARow <= kAgainMost) {
+        gTries = 0;
+        PrimeTime((QElemPtr)&gTimer, kAgainDelay);
     }
-    gStatus.sleptOn++;
-    gStatus.sleptOnAll++;
-    UsbWakeSilence();
-    return kSleepOn;
 }
 static void WatchLid(void)
 {
-    static const Word kIsClosed[] = { { 0x3848, 0x7C0802A6, 0 }, { 0x385C, 0x38A000DC, 0 }, { 0x3894, 0x546307FF, 0 },
-                                      { 0x53C, 0x7C0802A6, 0 }, { 0x550, 0xA89F0000, 0 }, { 0x2728, 0x98810038, 0 }, { 0x272C, 0x38A0008F, 0 } };
-    CFragConnectionID id;
-    Ptr start = 0, symbol = 0;
-    CFragSymbolClass kind;
-    Str255 text;
+    static const Word kIsClosed[] = { { 0x3848, 0x7C0802A6, 0 }, { 0x385C, 0x38A000DC, 0 }, { 0x3894, 0x546307FF, 0 } };
     if (Check(gStatus.pluginCode, kIsClosed, COUNT(kIsClosed)) != 1) { gStatus.lid = -1; return; }
-    if (GetSharedLibrary("\pNativePowerMgrLib", kPowerPCCFragArch, kReferenceCFrag, &id, &start, text) != noErr ||
-        FindSymbol(id, "\pPMEnqueueWakeHandler", &symbol, &kind) != noErr) { gStatus.lid = -2; return; }
     gLid.toc = L(L(gStatus.plugin + 0x6E0 + 0x10) + 4);
     gLid.code = gStatus.pluginCode + 0x3848;
-    gStatus.lid = ((OSStatus (*)(WakeHandler, UInt32))symbol)(OnWake, 0) == noErr ? 1 : -3;
+    gTimer.tmAddr = (TimerUPP)&gLater;
+    InsTime((QElemPtr)&gTimer);
+    gStatus.lid = 1;
 }
 
 /* ---- at every sleep ---- */
 static void Prepare(void)
 {
-    gStatus.sleptOn = 0;
     gStatus.lidClosed = LidClosed();
     UsbWakeBegin(LidClosed);
     UsbWakePrepare(true, NULL);
@@ -274,7 +278,7 @@ static pascal long OnSleep(long message, SleepQRecPtr record)
     switch ((short)message) {
     case sleepRequest: gStatus.requests++; Prepare(); break;
     case sleepDemand:  gStatus.demands++;  Prepare(); break;
-    case sleepWakeUp:  gStatus.wakes++; gStatus.quiet = UsbWakeIsQuiet(); break;
+    case sleepWakeUp:  gStatus.wakes++; gStatus.quiet = UsbWakeIsQuiet(); Awake(); break;
     }
     return 0;
 }
@@ -316,7 +320,7 @@ static long Start(void)
 #ifdef SLEEP_SUPPORT_EMULATOR
     /* QEMU's case is always open, which refuses a sleep before anyone is asked: call it as the Power Manager would */
     (void)CallUniversalProc((UniversalProcPtr)gQueue.sleepQProc, uppSleepQProcInfo, (long)sleepRequest, &gQueue);
-    gStatus.sleptOn = OnWake(0);            /* 0: USB did not ask */
+    PrimeTime((QElemPtr)&gTimer, kAgainDelay);      /* tries the event */
     (void)CallUniversalProc((UniversalProcPtr)gQueue.sleepQProc, uppSleepQProcInfo, (long)sleepWakeUp, &gQueue);
 #endif
     gStatus.holdAfter = L(L(0xD18) + 0x538);

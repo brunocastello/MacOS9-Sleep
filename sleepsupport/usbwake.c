@@ -37,7 +37,7 @@ static void Put(UInt32 a, UInt32 v) { __asm__ volatile("stwbrx %0,0,%1\n\teieio"
 /* The OHCI registers Apple's driver sets once, at startup. HcControl (4) comes last. */
 static const UInt8 kOhci[] = { 0x34, 0x40, 0x44, 0x18, 0x20, 0x28, 0x48, 0x4C, 0x10, 0x04 };
 #define kOhciCount ((int)sizeof(kOhci))
-static struct { UInt32 entry; PowerProc original; UInt32 config[16], ohci[kOhciCount], power; RegEntryID *node; Boolean saved; } gKept[4];
+static struct { UInt32 entry; PowerProc original; UInt32 config[16], ohci[kOhciCount], power; Boolean saved; } gKept[4];
 static Boolean gQuiet, (*gLidClosed)(void);
 static Boolean Quiet(void) { if (!gQuiet && gLidClosed) gQuiet = gLidClosed(); return gQuiet; }
 static int gKeptCount;
@@ -79,7 +79,6 @@ static void Arm(int i, RegEntryID *node)
     Wait(3);
     Put(base + 0x14, 0x80000000);                       /* no interrupts */
     gKept[i].power = PowerWord(node);
-    gKept[i].node = node;
     if (gKept[i].power && ExpMgrConfigReadLong(node, (LogicalAddress)gKept[i].power, &v) == noErr)
         (void)ExpMgrConfigWriteLong(node, (LogicalAddress)gKept[i].power, (v & 0xFFFF0000) | (gQuiet ? 0x8003 : 0x8103));  /* PME on, D3 */
 }
@@ -88,41 +87,6 @@ static void Arm(int i, RegEntryID *node)
  * again when each controller goes to sleep, as the PMU may not know yet that it was closed. */
 void UsbWakeBegin(Boolean (*lidClosed)(void)) { gLidClosed = lidClosed; gQuiet = false; }
 Boolean UsbWakeIsQuiet(void) { return gQuiet; }
-
-/* Right after a wake, everything still asleep: did something on USB ask for it? Only what was allowed to counts. */
-Boolean UsbWakeAsked(void)
-{
-    UInt32 v;
-    int i;
-    if (gOwn.wake && (gSeen.fcr3After & ~gSeen.fcr3Before & 0x70700000)) return true;
-    for (i = 0; i < gKeptCount; i++)
-        if (gKept[i].power && ExpMgrConfigReadLong(gKept[i].node, (LogicalAddress)gKept[i].power, &v) == noErr && (v & 0x8100) == 0x8100) return true;
-    return false;
-}
-/* Takes that back, and lets nothing on USB ask again in this sleep. */
-void UsbWakeSilence(void)
-{
-    UInt32 v;
-    int i;
-    gQuiet = true;
-    gOwn.wake = gOwn.pads = 0;
-    /* A device that woke Intrepid's controller left it resuming. It may not go straight back: resume, run, suspend. */
-    if (gOwn.armed) {
-        v = Get(gOwn.base + 0x04) & ~0x400UL;           /* no more remote wakeup */
-        if ((v & 0xC0) == 0x40) {
-            Wait(20);
-            v &= ~0xFCUL;                               /* no lists */
-            Put(gOwn.base + 0x04, v | 0x80);
-            Wait(5);
-        }
-        Put(gOwn.base + 0x04, v | 0xC0);
-        Wait(5);
-        Put(gOwn.base + 0x0C, 8);                       /* the resume is dealt with */
-    }
-    for (i = 0; i < gKeptCount; i++)
-        if (gKept[i].power && ExpMgrConfigReadLong(gKept[i].node, (LogicalAddress)gKept[i].power, &v) == noErr)
-            (void)ExpMgrConfigWriteLong(gKept[i].node, (LogicalAddress)gKept[i].power, (v & 0xFFFF0000) | 0x8003);
-}
 
 /* Before anything else touches it. */
 static void Disarm(int i, RegEntryID *node)

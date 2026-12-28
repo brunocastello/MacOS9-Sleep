@@ -167,3 +167,7 @@ and was sent back; then opening the lid did not bring it back. No log (restarted
 FINDINGS), which was still allowed to wake the Mac and was then left resuming in the second sleep; (2) the PMU may call the lid closed for a moment after it opens, and our handler
 then sent the Mac back with nothing left to wake it. Now: no USB controller may wake it if the lid is closed (asked again as each one goes to sleep); the handler sends it back only if USB
 asked for the wake and the lid stays closed for 1.5 s, once in a sleep, with Intrepid's controller suspended again. SleepLog shows the PMU's wake cause and the lid.
+
+**Second try on the iBook (2026-12-27):** with the lid closed first, all right as far as reported. Asleep by the menu, lid closed, mouse moved: the light paused and went on pulsing; at opening the lid
+the light went out, so the Mac woke, but hung with a dark screen. So the wake after a second SleepCore in one sleep hangs (why is not known), and the wake handler is gone. Instead: a wake that ends
+with the lid closed is finished, and 5 s later the Finder is asked to sleep ('FNDR' 'slep'), at most 3 times in a row; that sleep begins with the lid closed, so USB cannot end it.
