@@ -1,13 +1,14 @@
 # MacOS9-Sleep
 
-Sleep and screen light for the 12" iBook G4 mid 2005 (PowerBook6,7) under Mac OS 9.2.2. Work in progress:
-start with `docs/FINDINGS.md`. Written with the help of AI (Claude).
+**Sleep Support** is an extension that lets the 12" iBook G4 mid 2005 (PowerBook6,7) sleep and wake under Mac OS 9.2.2.
+The Mac OS ROM file stays as installed. Tested on one machine. Written with the help of AI (Claude).
 
-- `tools/patch_cpu_plugins.py` patches your own copy of Apple CPU Plugins 4.0.1 so that the iBook starts with it.
-  Two of its three patches come from [mini-9](https://github.com/sethkush/mini-9).
-- `video/` is the MacOS9-Video driver plus control of the panel light, to be merged there once it is tested.
-- `lighttest/` checks that the Radeon controls the panel's light.
+What to install, and in which order: [docs/INSTALL.md](docs/INSTALL.md). Sleep Support needs
+[Monitor Support](https://github.com/brunocastello/MacOS9-Video) and a changed `Apple CPU Plugins`
+(`tools/patch_cpu_plugins.py` changes your own copy of version 4.0.1).
 
-No Apple file is included here.
+- `sleepsupport/`: the extension. `sleeplog/`: SleepLog, for bug reports.
+- `docs/`: how it was found out. `docs/EXTENSIONS.md` is the latest; tools named there that are gone are in the history.
 
-What to install, and why the CPU plugin is needed: [docs/INSTALL.md](docs/INSTALL.md).
+License: GPL-2.0 (`radeonwake.c` comes from Linux). `usbwake.c` and the changes to the power plugin come from
+[mini-9](https://github.com/sethkush/mini-9) (ISC), `video/ndrv.lds` from classicvirtio (MIT).
