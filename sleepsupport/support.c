@@ -218,7 +218,7 @@ static Boolean LidForPowerManager(void)
 #ifdef SLEEP_SUPPORT_EMULATOR
 #define kAgainDelay 45000                   /* when the Finder is there */
 #else
-#define kAgainDelay 5000
+#define kAgainDelay 20000                   /* the Finder is busy until then and would obey late, the lid open again */
 #endif
 #define kAgainMost 3                        /* wakes under a closed lid in a row; then it stays awake */
 static int gInARow, gTries;

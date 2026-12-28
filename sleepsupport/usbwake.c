@@ -181,7 +181,7 @@ static OSStatus Own(UInt32 message, void *param, UInt32 refCon, RegEntryID *node
         gOwn.wake = gOwn.pads = 0;
         if (gSeen.ownBefore[0] & 1) { gOwn.wake |= 0x000F0000; gOwn.pads |= 0x10; }
         if (gSeen.ownBefore[1] & 1) { gOwn.wake |= 0x0F000000; gOwn.pads |= 0x20; }
-        if (Quiet()) gOwn.wake = gOwn.pads = 0;
+        if (Quiet()) gOwn.wake = 0;         /* the pads are suspended all the same, or a device can take the idle port for a reset */
         if (gOwn.wake) {
             Put(gOwn.base + 0x04, Get(gOwn.base + 0x04) | 0x600);       /* remote wakeup */
             Put(gOwn.base + 0x14, 0x80000000);
@@ -206,7 +206,7 @@ static OSStatus CpuSleep(UInt32 what, UInt32 a, UInt32 b, UInt32 c, UInt32 d)
 {
     UInt32 fcr1, fcr3;
     OSStatus err;
-    if (what != 12 || a != 3 || !gOwn.wake) return gCpu(what, a, b, c, d);
+    if (what != 12 || a != 3 || !gOwn.pads) return gCpu(what, a, b, c, d);
     fcr3 = Get(kFcr3);
     fcr1 = Get(kFcr1);
     Put(kFcr3, fcr3 | gOwn.wake);
