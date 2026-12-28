@@ -108,6 +108,9 @@ static void Support(void)
     Item("  lid watched", (UInt32)s->lid);
     Item("  lid closed at the last sleep", s->lidClosed);
     Item("  sent back to sleep under a closed lid, since startup", s->sleptOnAll);
+    Item("  USB kept from waking it, last sleep", s->quiet);
+    Item("  cause of the last wake, PMU", s->wakeCause);
+    Item("  lid called closed at the last wake", s->lidAtWake);
     Item("  our screen driver", (UInt32)s->ourDrivers);
     Item("  generic screen drivers", (UInt32)s->genericDrivers);
     Item("    times open", (UInt32)s->genericOpen);

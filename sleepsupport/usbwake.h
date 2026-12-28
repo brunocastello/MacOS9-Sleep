@@ -18,5 +18,7 @@ typedef struct {
  * controllers wait for the first sleep: until then the system may still replace their handlers. */
 long UsbWakePlugin(UInt32 data);
 void UsbWakePrepare(Boolean apply, UsbWakeReport *report);
-void UsbWakeQuiet(Boolean quiet);           /* no wake by USB devices from the next sleep on */
-void UsbWakeSilence(void);                  /* nor from the one that is going on */
+void UsbWakeBegin(Boolean (*lidClosed)(void));      /* a sleep begins; if the lid is closed, USB may not end it */
+Boolean UsbWakeIsQuiet(void);
+Boolean UsbWakeAsked(void);                 /* did USB end the sleep? */
+void UsbWakeSilence(void);                  /* not again in this sleep */

@@ -193,14 +193,50 @@ typedef Boolean (*LidProc)(void);
 static struct { UInt32 code, toc, environment; } gLid;      /* as a pointer to a function */
 static Boolean LidClosed(void) { return gLid.code && ((LidProc)&gLid)(); }
 
-/* Before it wakes for good, the plugin asks its wake handlers: 2 sends the Mac back to sleep if none of the others says 1. */
+/* What woke the Mac, as the PMU tells it: command 0x8F, 6, as the plugin's WakeFromACPlugEvent asks. For the log. */
+typedef struct { UInt16 command, length; void *in, *out; } PmuCall;
+typedef OSStatus (*PmuProc)(PmuCall *call, UInt32 zero);
+static UInt32 WakeCause(void)
+{
+    static struct { UInt32 code, toc, environment; } proc;
+    UInt8 bytes[16];
+    PmuCall call;
+    int i;
+    for (i = 0; i < 16; i++) bytes[i] = 0;
+    bytes[0] = 6;
+    call.command = 0x8F;
+    call.length = 1;
+    call.in = call.out = bytes;
+    proc.code = gStatus.pluginCode + 0x53C;
+    proc.toc = gLid.toc;
+    if (((PmuProc)&proc)(&call, 0) != noErr) return 0xFFFFFFFF;
+    return (UInt32)bytes[0] << 8 | bytes[1];
+}
+
+static void Pause(Duration ms)
+{
+    AbsoluteTime end = AddDurationToAbsolute(ms * durationMillisecond, UpTime());
+    while (AbsoluteToDuration(SubAbsoluteFromAbsolute(end, UpTime())) > 0) {}
+}
+
+/* Before it wakes for good, the plugin asks its wake handlers: 2 sends the Mac back to sleep if none of the others says 1.
+ * Only if USB woke it and the lid stays closed, and once in a sleep: after that nothing on USB can wake it, so whatever does is the
+ * lid, a key or the power adapter. Never send it back on the lid's word alone: right after the lid opens it may still be called
+ * closed, and then nothing would wake the Mac again. */
 #define kNoOpinion 0
 #define kSleepOn 2
 typedef UInt32 (*WakeHandler)(UInt32 refCon);
 static UInt32 OnWake(UInt32 refCon)
 {
+    int i;
     (void)refCon;
-    if (!LidClosed() || gStatus.sleptOn >= 50) return kNoOpinion;       /* something wakes it again and again: let it */
+    gStatus.wakeCause = WakeCause();
+    gStatus.lidAtWake = LidClosed();
+    if (UsbWakeIsQuiet() || !UsbWakeAsked()) return kNoOpinion;
+    for (i = 0; i < 30; i++) {
+        if (!LidClosed()) return kNoOpinion;
+        Pause(50);
+    }
     gStatus.sleptOn++;
     gStatus.sleptOnAll++;
     UsbWakeSilence();
@@ -208,7 +244,8 @@ static UInt32 OnWake(UInt32 refCon)
 }
 static void WatchLid(void)
 {
-    static const Word kIsClosed[] = { { 0x3848, 0x7C0802A6, 0 }, { 0x385C, 0x38A000DC, 0 }, { 0x3894, 0x546307FF, 0 } };
+    static const Word kIsClosed[] = { { 0x3848, 0x7C0802A6, 0 }, { 0x385C, 0x38A000DC, 0 }, { 0x3894, 0x546307FF, 0 },
+                                      { 0x53C, 0x7C0802A6, 0 }, { 0x550, 0xA89F0000, 0 }, { 0x2728, 0x98810038, 0 }, { 0x272C, 0x38A0008F, 0 } };
     CFragConnectionID id;
     Ptr start = 0, symbol = 0;
     CFragSymbolClass kind;
@@ -226,7 +263,7 @@ static void Prepare(void)
 {
     gStatus.sleptOn = 0;
     gStatus.lidClosed = LidClosed();
-    UsbWakeQuiet(gStatus.lidClosed != 0);
+    UsbWakeBegin(LidClosed);
     UsbWakePrepare(true, NULL);
     DisplayPrepare();
 }
@@ -237,7 +274,7 @@ static pascal long OnSleep(long message, SleepQRecPtr record)
     switch ((short)message) {
     case sleepRequest: gStatus.requests++; Prepare(); break;
     case sleepDemand:  gStatus.demands++;  Prepare(); break;
-    case sleepWakeUp:  gStatus.wakes++; break;
+    case sleepWakeUp:  gStatus.wakes++; gStatus.quiet = UsbWakeIsQuiet(); break;
     }
     return 0;
 }
@@ -279,7 +316,7 @@ static long Start(void)
 #ifdef SLEEP_SUPPORT_EMULATOR
     /* QEMU's case is always open, which refuses a sleep before anyone is asked: call it as the Power Manager would */
     (void)CallUniversalProc((UniversalProcPtr)gQueue.sleepQProc, uppSleepQProcInfo, (long)sleepRequest, &gQueue);
-    gStatus.sleptOn = OnWake(0);            /* 0: the lid is open */
+    gStatus.sleptOn = OnWake(0);            /* 0: USB did not ask */
     (void)CallUniversalProc((UniversalProcPtr)gQueue.sleepQProc, uppSleepQProcInfo, (long)sleepWakeUp, &gQueue);
 #endif
     gStatus.holdAfter = L(L(0xD18) + 0x538);

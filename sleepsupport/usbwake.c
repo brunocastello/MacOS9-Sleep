@@ -38,8 +38,10 @@ static void Put(UInt32 a, UInt32 v) { __asm__ volatile("stwbrx %0,0,%1\n\teieio"
 static const UInt8 kOhci[] = { 0x34, 0x40, 0x44, 0x18, 0x20, 0x28, 0x48, 0x4C, 0x10, 0x04 };
 #define kOhciCount ((int)sizeof(kOhci))
 static struct { UInt32 entry; PowerProc original; UInt32 config[16], ohci[kOhciCount], power; RegEntryID *node; Boolean saved; } gKept[4];
-static Boolean gQuiet;
+static Boolean gQuiet, (*gLidClosed)(void);
+static Boolean Quiet(void) { if (!gQuiet && gLidClosed) gQuiet = gLidClosed(); return gQuiet; }
 static int gKeptCount;
+static struct { UInt32 base, wake, pads; PowerProc original; Boolean armed; } gOwn;    /* Intrepid's own controller */
 static UInt32 gLost, gRestored;
 static UsbWakeSeen gSeen;                               /* for the log */
 
@@ -72,8 +74,8 @@ static void Arm(int i, RegEntryID *node)
     for (k = 0; k < 4; k++) gSeen.nec[i].before[k] = Get(base + 0x54 + 4 * k);
     Put(base + 0x04, Get(base + 0x04) & ~0x3CUL);       /* no more lists */
     Wait(1);
-    Put(base + 0x50, 0x8000);                           /* SetRemoteWakeupEnable */
-    Put(base + 0x04, 0x6C0);                            /* suspended, remote wakeup connected and enabled */
+    Put(base + 0x50, gQuiet ? 0x80000000 : 0x8000);     /* Clear- or SetRemoteWakeupEnable */
+    Put(base + 0x04, gQuiet ? 0xC0 : 0x6C0);            /* suspended; remote wakeup connected and enabled */
     Wait(3);
     Put(base + 0x14, 0x80000000);                       /* no interrupts */
     gKept[i].power = PowerWord(node);
@@ -82,14 +84,28 @@ static void Arm(int i, RegEntryID *node)
         (void)ExpMgrConfigWriteLong(node, (LogicalAddress)gKept[i].power, (v & 0xFFFF0000) | (gQuiet ? 0x8003 : 0x8103));  /* PME on, D3 */
 }
 
-/* With the lid closed nothing on USB (a Bluetooth mouse, say) may wake the Mac. Set before the controllers go to sleep. */
-void UsbWakeQuiet(Boolean quiet) { gQuiet = quiet; }
-/* The same for controllers that sleep already, after one of them woke the Mac under a closed lid: takes back its request too. */
+/* With the lid closed nothing on USB (a Bluetooth mouse, say) may wake the Mac. Called at the start of a sleep; the lid is asked
+ * again when each controller goes to sleep, as the PMU may not know yet that it was closed. */
+void UsbWakeBegin(Boolean (*lidClosed)(void)) { gLidClosed = lidClosed; gQuiet = false; }
+Boolean UsbWakeIsQuiet(void) { return gQuiet; }
+
+/* Right after a wake, everything still asleep: did something on USB ask for it? Only what was allowed to counts. */
+Boolean UsbWakeAsked(void)
+{
+    UInt32 v;
+    int i;
+    if (gOwn.wake && (gSeen.fcr3After & ~gSeen.fcr3Before & 0x70700000)) return true;
+    for (i = 0; i < gKeptCount; i++)
+        if (gKept[i].power && ExpMgrConfigReadLong(gKept[i].node, (LogicalAddress)gKept[i].power, &v) == noErr && (v & 0x8100) == 0x8100) return true;
+    return false;
+}
+/* Takes that back, and lets nothing on USB ask again in this sleep. */
 void UsbWakeSilence(void)
 {
     UInt32 v;
     int i;
     gQuiet = true;
+    gOwn.wake = gOwn.pads = 0;
     for (i = 0; i < gKeptCount; i++)
         if (gKept[i].power && ExpMgrConfigReadLong(gKept[i].node, (LogicalAddress)gKept[i].power, &v) == noErr)
             (void)ExpMgrConfigWriteLong(gKept[i].node, (LogicalAddress)gKept[i].power, (v & 0xFFFF0000) | 0x8003);
@@ -153,6 +169,7 @@ static OSStatus Kept(UInt32 message, void *param, UInt32 refCon, RegEntryID *nod
         if (bad == noErr && (gKept[i].config[1] & 2) && (gKept[i].config[4] & ~0xFFFUL)) {
             for (k = 0; k < kOhciCount; k++) gKept[i].ohci[k] = Get((gKept[i].config[4] & ~0xFFFUL) + kOhci[k]);
             gKept[i].saved = true;
+            (void)Quiet();
             if (err == noErr) Arm(i, node);
         }
     }
@@ -162,7 +179,6 @@ static OSStatus Kept(UInt32 message, void *param, UInt32 refCon, RegEntryID *nod
 /* ---- Intrepid's own controller ---- */
 #define kFcr1 0x8000003CUL
 #define kFcr3 0x80000044UL
-static struct { UInt32 base, wake, pads; PowerProc original; Boolean armed; } gOwn;
 
 static OSStatus Own(UInt32 message, void *param, UInt32 refCon, RegEntryID *node)
 {
@@ -188,6 +204,7 @@ static OSStatus Own(UInt32 message, void *param, UInt32 refCon, RegEntryID *node
         gOwn.wake = gOwn.pads = 0;
         if (gSeen.ownBefore[0] & 1) { gOwn.wake |= 0x000F0000; gOwn.pads |= 0x10; }
         if (gSeen.ownBefore[1] & 1) { gOwn.wake |= 0x0F000000; gOwn.pads |= 0x20; }
+        if (Quiet()) gOwn.wake = gOwn.pads = 0;
         if (gOwn.wake) {
             Put(gOwn.base + 0x04, Get(gOwn.base + 0x04) | 0x600);       /* remote wakeup */
             Put(gOwn.base + 0x14, 0x80000000);
