@@ -49,7 +49,7 @@ static void Mode(const char *what, const ScreenMode *m)
     Item("  resolution", m->id);
     Item("  picture at", m->base);
 }
-/* The middle of the gamma table in use: 91 (hex) is Monitor Support's, 9E "Mac Standard Gamma", 80 none */
+/* The middle of the gamma table in use: 80 (hex) is none, 9E "Mac Standard Gamma" */
 static void Gamma(const char *what, long ref)
 {
     CntrlParam pb;
@@ -83,7 +83,6 @@ static void Extension(void)
     Mode("  before", &s->before);
     Mode("  after", &s->after);
     Item("  picture moved", (UInt32)s->moved);
-    Item("  drivers with our gamma", (UInt32)s->gamma);
     Item("  hold before", s->holdBefore);
     Item("  hold after", s->holdAfter);
     Item("  light driver", (UInt32)s->light);

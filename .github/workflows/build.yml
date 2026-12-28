@@ -55,9 +55,9 @@ jobs:
               cp /tmp/build/LightTest.bin /tmp/build/DimCheck.bin /tmp/build/PluginCheck.bin /tmp/build/HoldTest.bin /tmp/build/LightLog.bin /tmp/build/HoldOwner.bin /tmp/build/SleepLog.bin /tmp/build/snowy.pef /tmp/build/snowy2.pef /tmp/build68/Loader.flt /tmp/build/support.pef /tmp/build/supportEmulator.pef /tmp/build68/MonitorLoader.flt /tmp/build/monitor.pef /tmp/build/monitorEmulator.pef /tmp/build/MonitorCheck.bin out/
             '
           sudo chown -R "$(id -u)" out
-          python3 -I tools/mkext.py out/Loader.flt out/support.pef out/SleepSupport.bin "Sleep Support" 1.0d4
-          python3 -I tools/mkext.py out/Loader.flt out/supportEmulator.pef out/SleepSupportEmulator.bin "Sleep Support" 1.0d4
-          python3 -I tools/mkext.py out/MonitorLoader.flt out/monitor.pef out/MonitorSupport.bin "Monitor Support" 1.0d5 out/snowy.pef out/snowy2.pef
+          python3 -I tools/mkext.py out/Loader.flt out/support.pef out/SleepSupport.bin "Sleep Support" 1.0
+          python3 -I tools/mkext.py out/Loader.flt out/supportEmulator.pef out/SleepSupportEmulator.bin "Sleep Support" 1.0
+          python3 -I tools/mkext.py out/MonitorLoader.flt out/monitor.pef out/MonitorSupport.bin "Monitor Support" 1.0 out/snowy.pef out/snowy2.pef
           ls -l out
 
       # MacBinary file: decode with StuffIt Expander on Mac OS 9.

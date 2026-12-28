@@ -1,7 +1,7 @@
 /* What the extension "Monitor Support" tells about itself: Gestalt 'MonS' gives the address of this block. */
 #include <MacTypes.h>
 #define kMonitorSelector 'MonS'
-#define kMonitorMagic    'MoS3'
+#define kMonitorMagic    'MoS5'
 enum {                                      /* state: how far it came. Below kMonitorReplacing nothing was changed */
     kMonitorStarted, kMonitorUnknownMac, kMonitorNoLibrary, kMonitorNoPanel, kMonitorDoneByROM, kMonitorOtherDriver, kMonitorNoScreen,
     kMonitorNoRoom, kMonitorBadFragment,
@@ -16,7 +16,6 @@ typedef struct {
     long generic;                           /* generic screen drivers found; the other one is the second output */
     UInt32 gdBase, gdRow, gdDepth, gdMode;  /* the screen as QuickDraw had it */
     ScreenMode before, after;
-    long gamma;                             /* drivers that took our gamma table */
     UInt32 holdBefore, holdAfter;           /* reasons not to sleep, counted by the Power Manager */
     long light;                             /* 0 no light driver, 1 it looks for our screen now, 2 it did already, -1 unknown version */
     long moved;                             /* the picture was somewhere else afterwards */

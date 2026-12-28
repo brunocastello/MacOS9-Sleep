@@ -18,3 +18,5 @@ typedef struct {
  * controllers wait for the first sleep: until then the system may still replace their handlers. */
 long UsbWakePlugin(UInt32 data);
 void UsbWakePrepare(Boolean apply, UsbWakeReport *report);
+void UsbWakeQuiet(Boolean quiet);           /* no wake by USB devices from the next sleep on */
+void UsbWakeSilence(void);                  /* nor from the one that is going on */

@@ -517,20 +517,28 @@ static OSStatus CloseVideo(void)
 }
 
 /* ---- color tables ---- */
+/* Mac OS gives every screen "Mac Standard Gamma", which corrects a picture tube: exponent 0.70. This panel needs no such correction,
+ * and with it everything is too light. So that table changes nothing here; any other one is used as it is. */
+static Boolean ForTubes(const UInt8 *t)
+{
+    static const struct { UInt8 at, is; } kStandard[] = { { 16, 37 }, { 32, 60 }, { 64, 98 }, { 128, 158 }, { 192, 209 }, { 255, 255 } };
+    int i;
+    for (i = 0; i < 6; i++) if (t[kStandard[i].at] + 2 < kStandard[i].is || t[kStandard[i].at] > kStandard[i].is + 2) return false;
+    return true;
+}
 static void LoadGamma(const GammaTbl *table)
 {
+    const UInt8 *data = 0;
     long c, i;
-    if (table && table->gDataWidth == 8 && table->gDataCnt == 256 && (table->gChanCnt == 1 || table->gChanCnt == 3)) {
-        const UInt8 *data = (const UInt8 *)table->gFormulaData + table->gFormulaSize;
-        for (c = 0; c < 3; c++)
-            for (i = 0; i < 256; i++) g.gamma[c][i] = data[(table->gChanCnt == 3 ? c * 256 : 0) + i];
-    } else {
-        for (c = 0; c < 3; c++)
-            for (i = 0; i < 256; i++) g.gamma[c][i] = (UInt8)i;
+    if (table && table->gDataWidth == 8 && table->gDataCnt == 256 && (table->gChanCnt == 1 || table->gChanCnt == 3))
+        data = (const UInt8 *)table->gFormulaData + table->gFormulaSize;
+    for (c = 0; c < 3; c++) {
+        const UInt8 *from = data && table->gChanCnt == 3 ? data + c * 256 : data;
+        Boolean asIs = from && !ForTubes(from);
+        for (i = 0; i < 256; i++) g.gamma[c][i] = asIs ? from[i] : (UInt8)i;
     }
     LoadPalette();
 }
-
 static GammaTbl *CopyGamma(void)
 {
     UInt8 *data = (UInt8 *)gGammaCopy.head.gFormulaData;

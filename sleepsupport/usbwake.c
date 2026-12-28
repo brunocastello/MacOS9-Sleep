@@ -37,7 +37,8 @@ static void Put(UInt32 a, UInt32 v) { __asm__ volatile("stwbrx %0,0,%1\n\teieio"
 /* The OHCI registers Apple's driver sets once, at startup. HcControl (4) comes last. */
 static const UInt8 kOhci[] = { 0x34, 0x40, 0x44, 0x18, 0x20, 0x28, 0x48, 0x4C, 0x10, 0x04 };
 #define kOhciCount ((int)sizeof(kOhci))
-static struct { UInt32 entry; PowerProc original; UInt32 config[16], ohci[kOhciCount], power; Boolean saved; } gKept[4];
+static struct { UInt32 entry; PowerProc original; UInt32 config[16], ohci[kOhciCount], power; RegEntryID *node; Boolean saved; } gKept[4];
+static Boolean gQuiet;
 static int gKeptCount;
 static UInt32 gLost, gRestored;
 static UsbWakeSeen gSeen;                               /* for the log */
@@ -76,8 +77,22 @@ static void Arm(int i, RegEntryID *node)
     Wait(3);
     Put(base + 0x14, 0x80000000);                       /* no interrupts */
     gKept[i].power = PowerWord(node);
+    gKept[i].node = node;
     if (gKept[i].power && ExpMgrConfigReadLong(node, (LogicalAddress)gKept[i].power, &v) == noErr)
-        (void)ExpMgrConfigWriteLong(node, (LogicalAddress)gKept[i].power, (v & 0xFFFF0000) | 0x8103);  /* PME on, D3 */
+        (void)ExpMgrConfigWriteLong(node, (LogicalAddress)gKept[i].power, (v & 0xFFFF0000) | (gQuiet ? 0x8003 : 0x8103));  /* PME on, D3 */
+}
+
+/* With the lid closed nothing on USB (a Bluetooth mouse, say) may wake the Mac. Set before the controllers go to sleep. */
+void UsbWakeQuiet(Boolean quiet) { gQuiet = quiet; }
+/* The same for controllers that sleep already, after one of them woke the Mac under a closed lid: takes back its request too. */
+void UsbWakeSilence(void)
+{
+    UInt32 v;
+    int i;
+    gQuiet = true;
+    for (i = 0; i < gKeptCount; i++)
+        if (gKept[i].power && ExpMgrConfigReadLong(gKept[i].node, (LogicalAddress)gKept[i].power, &v) == noErr)
+            (void)ExpMgrConfigWriteLong(gKept[i].node, (LogicalAddress)gKept[i].power, (v & 0xFFFF0000) | 0x8003);
 }
 
 /* Before anything else touches it. */

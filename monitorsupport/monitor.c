@@ -163,27 +163,6 @@ static void See(long ref, ScreenMode *to)
     to->base = (UInt32)mode.csBaseAddr;
     to->page = mode.csPage;
 }
-/* Mac OS 9 expects a screen with gamma 1.8. The iBook's panel says 2.2 in its EDID (byte 23: 0x78), and so do nearly all
- * external monitors. This table makes 1.8 of it: 255 * (i / 255) ^ (1.8 / 2.2). The generic driver's "Mac Standard Gamma",
- * exponent 0.70, is for picture tubes of about 2.6 and gives 1.54 here: too light. Without a table it is 2.2: too dark. */
-static const struct { short version, type, formula, channels, count, width; UInt8 data[256]; } gGamma =
-    { 0, 0, 0, 1, 256, 8, {
-      0, 3, 5, 7, 9, 10, 12, 13, 15, 17, 18, 19, 21, 22, 24, 25,
-      26, 28, 29, 30, 32, 33, 34, 36, 37, 38, 39, 41, 42, 43, 44, 45,
-      47, 48, 49, 50, 51, 53, 54, 55, 56, 57, 58, 59, 61, 62, 63, 64,
-      65, 66, 67, 68, 69, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-      82, 83, 84, 85, 86, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98,
-      99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-      115, 116, 117, 118, 119, 120, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129,
-      130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 140, 141, 142, 143, 144,
-      145, 146, 147, 148, 149, 150, 151, 152, 152, 153, 154, 155, 156, 157, 158, 159,
-      160, 161, 162, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 171, 172, 173,
-      174, 175, 176, 177, 178, 179, 179, 180, 181, 182, 183, 184, 185, 186, 187, 187,
-      188, 189, 190, 191, 192, 193, 194, 194, 195, 196, 197, 198, 199, 200, 200, 201,
-      202, 203, 204, 205, 206, 206, 207, 208, 209, 210, 211, 212, 212, 213, 214, 215,
-      216, 217, 218, 218, 219, 220, 221, 222, 223, 223, 224, 225, 226, 227, 228, 229,
-      229, 230, 231, 232, 233, 234, 234, 235, 236, 237, 238, 239, 239, 240, 241, 242,
-      243, 243, 244, 245, 246, 247, 248, 248, 249, 250, 251, 252, 253, 253, 254, 255 } };
 
 /* QuickDraw's record of the screen that this driver runs */
 static GDHandle Screen(long ref)
@@ -198,7 +177,6 @@ static GDHandle Screen(long ref)
 static int Replace(long ref, GDHandle screen, short resource, ScreenMode *before, ScreenMode *after, long *error)
 {
     CFragConnectionID driver;
-    VDGammaRecord gamma;
     PixMapPtr map;
     THz zone;
     UInt32 hold;
@@ -235,8 +213,6 @@ static int Replace(long ref, GDHandle screen, short resource, ScreenMode *before
             gStatus.moved++;
         }
     }
-    gamma.csGTable = (Ptr)&gGamma;
-    if (Ask(ref, cscSetGamma, &gamma, true) == noErr) gStatus.gamma++;
     ShowCursor();
     return 2;
 }

@@ -105,6 +105,9 @@ static void Support(void)
     Item("  plugin", s->plugin);
     Item("  its code", s->pluginCode);
     Item("  words changed", (UInt32)s->words);
+    Item("  lid watched", (UInt32)s->lid);
+    Item("  lid closed at the last sleep", s->lidClosed);
+    Item("  sent back to sleep under a closed lid, since startup", s->sleptOnAll);
     Item("  our screen driver", (UInt32)s->ourDrivers);
     Item("  generic screen drivers", (UInt32)s->genericDrivers);
     Item("    times open", (UInt32)s->genericOpen);

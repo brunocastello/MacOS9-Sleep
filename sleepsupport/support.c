@@ -187,14 +187,56 @@ static long ShortenEthernet(void)
     return found;
 }
 
+/* ---- the lid ---- */
+/* The Power Manager's plugin asks the PMU: its routine IsClamshellClosed, at 0x3848 of the code. */
+typedef Boolean (*LidProc)(void);
+static struct { UInt32 code, toc, environment; } gLid;      /* as a pointer to a function */
+static Boolean LidClosed(void) { return gLid.code && ((LidProc)&gLid)(); }
+
+/* Before it wakes for good, the plugin asks its wake handlers: 2 sends the Mac back to sleep if none of the others says 1. */
+#define kNoOpinion 0
+#define kSleepOn 2
+typedef UInt32 (*WakeHandler)(UInt32 refCon);
+static UInt32 OnWake(UInt32 refCon)
+{
+    (void)refCon;
+    if (!LidClosed() || gStatus.sleptOn >= 50) return kNoOpinion;       /* something wakes it again and again: let it */
+    gStatus.sleptOn++;
+    gStatus.sleptOnAll++;
+    UsbWakeSilence();
+    return kSleepOn;
+}
+static void WatchLid(void)
+{
+    static const Word kIsClosed[] = { { 0x3848, 0x7C0802A6, 0 }, { 0x385C, 0x38A000DC, 0 }, { 0x3894, 0x546307FF, 0 } };
+    CFragConnectionID id;
+    Ptr start = 0, symbol = 0;
+    CFragSymbolClass kind;
+    Str255 text;
+    if (Check(gStatus.pluginCode, kIsClosed, COUNT(kIsClosed)) != 1) { gStatus.lid = -1; return; }
+    if (GetSharedLibrary("\pNativePowerMgrLib", kPowerPCCFragArch, kReferenceCFrag, &id, &start, text) != noErr ||
+        FindSymbol(id, "\pPMEnqueueWakeHandler", &symbol, &kind) != noErr) { gStatus.lid = -2; return; }
+    gLid.toc = L(L(gStatus.plugin + 0x6E0 + 0x10) + 4);
+    gLid.code = gStatus.pluginCode + 0x3848;
+    gStatus.lid = ((OSStatus (*)(WakeHandler, UInt32))symbol)(OnWake, 0) == noErr ? 1 : -3;
+}
+
 /* ---- at every sleep ---- */
+static void Prepare(void)
+{
+    gStatus.sleptOn = 0;
+    gStatus.lidClosed = LidClosed();
+    UsbWakeQuiet(gStatus.lidClosed != 0);
+    UsbWakePrepare(true, NULL);
+    DisplayPrepare();
+}
 /* The sleep queue is called before any device is asked or put to sleep. */
 static pascal long OnSleep(long message, SleepQRecPtr record)
 {
     (void)record;
     switch ((short)message) {
-    case sleepRequest: gStatus.requests++; UsbWakePrepare(true, NULL); DisplayPrepare(); break;
-    case sleepDemand:  gStatus.demands++;  UsbWakePrepare(true, NULL); DisplayPrepare(); break;
+    case sleepRequest: gStatus.requests++; Prepare(); break;
+    case sleepDemand:  gStatus.demands++;  Prepare(); break;
     case sleepWakeUp:  gStatus.wakes++; break;
     }
     return 0;
@@ -226,6 +268,7 @@ static long Start(void)
     gQueue.sleepQType = slpQType;
     gQueue.sleepQProc = (SleepQUPP)&gOnSleep;
     SleepQInstall(&gQueue);
+    WatchLid();
     Change(gStatus.pluginCode, kPowerPlugin, COUNT(kPowerPlugin));
     gStatus.words = COUNT(kPowerPlugin);
     gStatus.ethernet = ShortenEthernet();
@@ -236,6 +279,7 @@ static long Start(void)
 #ifdef SLEEP_SUPPORT_EMULATOR
     /* QEMU's case is always open, which refuses a sleep before anyone is asked: call it as the Power Manager would */
     (void)CallUniversalProc((UniversalProcPtr)gQueue.sleepQProc, uppSleepQProcInfo, (long)sleepRequest, &gQueue);
+    gStatus.sleptOn = OnWake(0);            /* 0: the lid is open */
     (void)CallUniversalProc((UniversalProcPtr)gQueue.sleepQProc, uppSleepQProcInfo, (long)sleepWakeUp, &gQueue);
 #endif
     gStatus.holdAfter = L(L(0xD18) + 0x538);

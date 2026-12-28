@@ -3,7 +3,7 @@
 #include "usbwake.h"
 #include "display.h"
 #define kSupportSelector 'SlpS'
-#define kSupportMagic    'SlS4'
+#define kSupportMagic    'SlS5'
 enum {                                      /* state: how far it came. Below kSupportReady nothing was changed */
     kSupportStarted, kSupportUnknownMac, kSupportNoPowerManager, kSupportNoPowerPlugin, kSupportOtherPowerPlugin,
     kSupportDoneByROM, kSupportNoDisplayDriver, kSupportOtherSecondDisplay, kSupportNoCpuHook, kSupportNoSleepQueue, kSupportOldDisplayDriver,
@@ -21,6 +21,9 @@ typedef struct {
     UInt32 ethernetAt[4];                   /* the first of them */
     UInt32 requests, demands, wakes;        /* seen in the sleep queue */
     UInt32 here, zoneFrom, zoneTo;          /* this block, and the system heap */
+    long lid;                               /* 1: nothing but the lid wakes it when that is closed; < 0: not in place */
+    UInt32 lidClosed;                       /* when it last went to sleep */
+    UInt32 sleptOn, sleptOnAll;             /* woken under a closed lid and sent back: in the last sleep, since startup */
     void (*usb)(Boolean apply, UsbWakeReport *report);
     void (*display)(DisplayReport *report);
 } SupportStatus;
