@@ -17,4 +17,4 @@ Only for the iBook G4 mid 2005 (PowerBook6,7) with Mac OS 9.2.2. The Mac OS ROM 
 4. For everything to come back after a sleep: our versions of Trackpad Driver, USB Bluetooth Support (with "Allow Bluetooth
    devices to wake this computer" on), AirPort Extreme Driver and Sound Support (it replaces "iBook Sound": remove that one).
 
-With the lid closed only opening it wakes the Mac; Bluetooth and USB devices do not.
+With the lid closed only opening it wakes the Mac. If a Bluetooth or USB device wakes it after the lid was closed on its sleep, it goes back to sleep by itself after about half a minute.
