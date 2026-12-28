@@ -1,7 +1,14 @@
 # MacOS9-Sleep
 
+> [!CAUTION]
+> ### 🤖 AI-Generated Code Ahead
+> **This entire repository was crafted with the help of AI.**
+>
+> If you are allergic to neural networks, synthesized functions, or autocomplete on steroids, **this repository is not for you**.
+> You are kindly invited to close this page and write your code line-by-line in `ed` or `vim`. Everyone else, enjoy!
+
 **Sleep Support** is an extension that lets the 12" iBook G4 mid 2005 (PowerBook6,7) sleep and wake under Mac OS 9.2.2.
-The Mac OS ROM file stays as installed. Tested on one machine. Written with the help of AI (Claude).
+The Mac OS ROM file stays as installed. Tested on one machine.
 
 What to install, and in which order: [docs/INSTALL.md](docs/INSTALL.md). Sleep Support needs
 [Monitor Support](https://github.com/brunocastello/MacOS9-Video) and a changed `Apple CPU Plugins`
