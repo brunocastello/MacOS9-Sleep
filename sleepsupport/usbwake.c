@@ -106,6 +106,19 @@ void UsbWakeSilence(void)
     int i;
     gQuiet = true;
     gOwn.wake = gOwn.pads = 0;
+    /* A device that woke Intrepid's controller left it resuming. It may not go straight back: resume, run, suspend. */
+    if (gOwn.armed) {
+        v = Get(gOwn.base + 0x04) & ~0x400UL;           /* no more remote wakeup */
+        if ((v & 0xC0) == 0x40) {
+            Wait(20);
+            v &= ~0xFCUL;                               /* no lists */
+            Put(gOwn.base + 0x04, v | 0x80);
+            Wait(5);
+        }
+        Put(gOwn.base + 0x04, v | 0xC0);
+        Wait(5);
+        Put(gOwn.base + 0x0C, 8);                       /* the resume is dealt with */
+    }
     for (i = 0; i < gKeptCount; i++)
         if (gKept[i].power && ExpMgrConfigReadLong(gKept[i].node, (LogicalAddress)gKept[i].power, &v) == noErr)
             (void)ExpMgrConfigWriteLong(gKept[i].node, (LogicalAddress)gKept[i].power, (v & 0xFFFF0000) | 0x8003);

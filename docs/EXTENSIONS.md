@@ -161,3 +161,9 @@ table is used as it is; the extension sets none. The lid: a Bluetooth mouse woke
 lid is closed already; if it is closed after that, our wake handler (PMEnqueueWakeHandler, answer 2) sends the Mac back to sleep and takes the request back. It gives up after 50
 times in one sleep. The plugin's IsClamshellClosed tells the lid's state. In QEMU the handler registers and the lid reads as open; a closed lid cannot be tried there.
 Monitor Support's source is now in MacOS9-Video.
+
+**Sleep Support 1.0 on the iBook, first try (2026-12-27):** gamma right, icons approved. The lid: closed, the mouse moved; the sleep light paused and went on pulsing, so the Mac woke
+and was sent back; then opening the lid did not bring it back. No log (restarted). Causes deduced, not measured: (1) the Bluetooth module is on Intrepid's own controller (see
+FINDINGS), which was still allowed to wake the Mac and was then left resuming in the second sleep; (2) the PMU may call the lid closed for a moment after it opens, and our handler
+then sent the Mac back with nothing left to wake it. Now: no USB controller may wake it if the lid is closed (asked again as each one goes to sleep); the handler sends it back only if USB
+asked for the wake and the lid stays closed for 1.5 s, once in a sleep, with Intrepid's controller suspended again. SleepLog shows the PMU's wake cause and the lid.
